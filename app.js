@@ -266,7 +266,8 @@ const categories = [
 // A required yes/no question in every care area, so safety does not depend on recognising wording.
 const warningSignQuestion = {
   id: "severeWarning",
-  label: "Chest pain or pressure, trouble breathing, fainting, confusion, weakness on one side, heavy bleeding, poisoning, or thoughts of self-harm",
+  label: "A warning sign is present now",
+  signs: ["Chest pain or pressure", "Trouble breathing", "Fainting", "Confusion", "Weakness on one side", "Heavy bleeding", "Poisoning", "Thoughts of self-harm"],
   risk: 5,
 };
 categories.forEach((category) => category.questions.unshift(warningSignQuestion));
@@ -482,27 +483,6 @@ const providers = [
   },
 ];
 
-const specialtyIconByCategory = {
-  general: "assets/spec-general.png",
-  bone: "assets/spec-orthopedics.png",
-  neuro: "assets/spec-neurology.png",
-  heart: "assets/spec-cardiology.png",
-  stomach: "assets/spec-gastro.png",
-  mental: "assets/spec-psychiatry.png",
-  skin: "assets/spec-dermatology.png",
-  ent: "assets/spec-ent.png",
-  dental: "assets/spec-dentistry.png",
-  eye: "assets/spec-eye.png",
-  lung: "assets/spec-lungs.png",
-  urinary: "assets/spec-urology.png",
-  women: "assets/spec-women.png",
-  child: "assets/spec-pediatrics.png",
-};
-
-function categoryIconPath(categoryId) {
-  return specialtyIconByCategory[categoryId] || specialtyIconByCategory.general;
-}
-
 function prettySymptomToken(token) {
   return String(token || "")
     .replace(/[_-]+/g, " ")
@@ -529,7 +509,6 @@ const byId = (id) => document.getElementById(id);
 const form = byId("assessmentForm");
 const symptomInput = byId("symptomInput");
 const analysisPanel = byId("analysisPanel");
-const safetyEmblem = byId("safetyEmblem");
 const detectedArea = byId("detectedArea");
 const detectedReason = byId("detectedReason");
 const parsedSymptoms = byId("parsedSymptoms");
@@ -1020,14 +999,12 @@ function renderGuidedQuestions() {
   suggestedSymptomsField.classList.remove("hidden");
   dynamicQuestions.classList.remove("hidden");
   const specialtyLabel = category.displaySpecialty || category.specialty;
-  const iconPath = categoryIconPath(category.id);
-  if (safetyEmblem?.style) safetyEmblem.style.backgroundImage = `url("${iconPath}")`;
-  detectedArea.textContent = category.name;
+  detectedArea.textContent = category.id === "general" ? "something for a General Physician" : category.name.toLowerCase();
   detectedReason.textContent =
     state.medicalIntake
       ? humanizeReasonText(state.medicalIntake.reason)
       : category.id === "general"
-        ? "Your symptoms look mixed, unclear, or outside this prototype's specialty scope."
+        ? "Your symptoms could fit more than one care area, so a General Physician is a good place to start."
         : `I matched your description to ${specialtyLabel.toLowerCase()} clues.`;
   if (parsedSymptoms) {
     const parsed = (state.medicalIntake?.understood_symptoms || [])
@@ -1035,7 +1012,7 @@ function renderGuidedQuestions() {
       .map(prettySymptomToken)
       .join(", ");
     parsedSymptoms.textContent = state.medicalIntake
-      ? `Parsed symptoms: ${parsed || "Not listed"}.`
+      ? parsed && `We understood: ${parsed.toLowerCase()}.`
       : "Our full symptom reader is unavailable, so only basic word matching was used. Please check every answer carefully.";
   }
   renderCategories();
@@ -1043,36 +1020,40 @@ function renderGuidedQuestions() {
   symptomOptions.innerHTML = category.symptoms
     .map(
       (symptom) => `
-        <label class="symptom-item" style="--item-icon: url('${iconPath}')">
+        <label class="symptom-item">
           <input type="checkbox" name="symptom" value="${symptom.id}" ${state.selectedSymptoms.has(symptom.id) ? "checked" : ""} />
-          <span>${symptom.label}${symptom.redFlag ? "<small>Potential red flag</small>" : ""}</span>
+          <span>${symptom.label}${symptom.redFlag ? "<small>Can be serious</small>" : ""}</span>
         </label>
       `,
     )
     .join("");
 
   dynamicQuestions.innerHTML = `
-    <fieldset class="warning-check" aria-describedby="warningError">
+    <fieldset class="warning-check bubble" aria-describedby="warningError">
       <legend>Is any of this happening now?</legend>
-      <p>${warningSignQuestion.label}</p>
+      <ul class="sign-list">${warningSignQuestion.signs.map((sign) => `<li>${sign}</li>`).join("")}</ul>
       <div class="warning-options">
         <label><input type="radio" name="warningSigns" value="yes" ${state.warningAnswer === "yes" ? "checked" : ""} /> Yes</label>
         <label><input type="radio" name="warningSigns" value="no" ${state.warningAnswer === "no" ? "checked" : ""} /> No, none of these</label>
       </div>
       <p class="warning-error" id="warningError" role="alert"></p>
     </fieldset>
-    <legend>Follow-up questions</legend>
+    <fieldset class="bubble">
+    <legend>Does any of this apply?</legend>
+    <div class="choice-list">
     ${category.questions
       .filter((question) => question !== warningSignQuestion)
       .map(
         (question) => `
-          <label class="question-item" style="--item-icon: url('${iconPath}')">
+          <label class="question-item">
             <input type="checkbox" name="question" value="${question.id}" ${state.selectedQuestions.has(question.id) ? "checked" : ""} />
             <span>${question.label}</span>
           </label>
         `,
       )
       .join("")}
+    </div>
+    </fieldset>
   `;
 }
 
@@ -1552,6 +1533,7 @@ function startGuidedQa(intake = null) {
   const text = symptomInput.value.trim();
   const inference = inferFromText(text);
   state.medicalIntake = intake;
+  byId("symptomWords").textContent = text;
   state.categoryId = inference.categoryId;
   state.selectedSymptoms = new Set(inference.matchedSymptoms);
   state.selectedQuestions.clear();
@@ -1592,27 +1574,24 @@ function showScreen(name) {
 
 function updateLiveIntakeSummary() {
   const text = symptomInput.value.trim();
-  const preview = byId("liveSymptomPreview");
   const route = byId("liveRoutePreview");
   const safety = byId("liveSafetyPreview");
-  if (!preview || !route || !safety) return;
+  if (!route || !safety) return;
   const details = byId("liveSummaryDetails");
 
   if (!text) {
     details?.classList.add("hidden");
-    preview.textContent = "";
     route.textContent = "";
     safety.textContent = "";
     return;
   }
 
   details?.classList.remove("hidden");
-  const shortText = text.length > 120 ? `${text.slice(0, 119)}…` : text;
   const prediction = inferFromText(text);
   const category = categories.find((item) => item.id === prediction.categoryId) || categories.find((item) => item.id === "general");
-  preview.textContent = shortText;
   route.textContent = `${category?.specialty || "General Medicine"} · to confirm`;
-  safety.textContent = detectEmergency(text)
+  const emergency = Boolean(detectEmergency(text));
+  safety.textContent = emergency
     ? "Possible emergency · call 112 now"
     : "Not assessed yet · answer the safety questions next";
 }
@@ -1707,17 +1686,17 @@ function assess() {
     emergency: {
       title: "Emergency care recommended now",
       body:
-        "Your answers include red-flag or high-severity features. In India, call 112 for emergency help or 108 for ambulance support where available, or go to the nearest emergency department now.",
+        "What you told us could be an emergency. Call 112 for emergency help, or 108 for an ambulance where available, or go to the nearest emergency department now.",
     },
     soon: {
-      title: "Specialist or urgent clinic within 24-72 hours",
+      title: `See ${doctorNames[category.id]} within 1 to 3 days.`,
       body:
         "Your symptoms deserve timely medical review. A specialist or urgent clinic is a better match than a routine appointment, especially if symptoms worsen.",
     },
     routine: {
-      title: "Routine clinic or primary care is a reasonable first step",
+      title: `See ${doctorNames[category.id]} at a routine visit.`,
       body:
-        "Your answers look lower-acuity in this prototype. Start with primary care or a cost-conscious specialist, and seek urgent care if new severe symptoms appear.",
+        "Your answers do not point to anything urgent. Start with a clinic or family doctor, and get urgent care if new or severe symptoms appear.",
     },
     crisis: {
       title: "Please get support right now",
@@ -1727,7 +1706,7 @@ function assess() {
     unrecognized: {
       title: "We could not understand these symptoms well enough",
       body:
-        "Call 112 now if there is trouble breathing, chest pain, fainting or confusion, weakness on one side, heavy bleeding, poisoning, or thoughts of self-harm. Otherwise, see a General Physician soon, or press Clear assessment and describe the symptoms in different words.",
+        "Call 112 now if there is trouble breathing, chest pain, fainting or confusion, weakness on one side, heavy bleeding, poisoning, or thoughts of self-harm. Otherwise, see a General Physician soon, or press Edit symptoms and describe them in different words.",
     },
   };
   const careKey = level === "emergency" && crisis ? "crisis" : unrecognized ? "unrecognized" : level;
@@ -1882,25 +1861,50 @@ function sortMatched(list) {
   });
 }
 
+function howSoon(level) {
+  return { emergency: "Emergency care now", soon: "Within 1 to 3 days", routine: "Routine visit" }[level] || "Ask the clinic";
+}
+
+// Finishes the sentence "See …".
+const doctorNames = {
+  neuro: "a neurologist",
+  heart: "a heart doctor",
+  bone: "an orthopedic doctor",
+  mental: "a mental health doctor",
+  stomach: "a stomach specialist",
+  dental: "a dentist",
+  ent: "an ear, nose and throat doctor",
+  eye: "an eye doctor",
+  skin: "a skin doctor",
+  lung: "a lung doctor",
+  urinary: "a urologist",
+  women: "a gynecologist",
+  child: "a children’s doctor",
+  general: "a General Physician",
+};
+
+const loadingRows = `<div class="loading-row" aria-hidden="true"><i></i><i></i><i></i></div>`.repeat(3);
+
+// The self-harm message stays short and human, without a specialty label.
+function careIsMedical(assessment) {
+  return assessment.care.calls[0]?.[0] !== "14416";
+}
+
 function renderResults(assessment) {
   state.lastAssessment = assessment;
   emptyState.classList.add("hidden");
   results.classList.remove("hidden");
+  byId("resultWords").textContent = symptomInput.value.trim();
 
   const triageCard = byId("triageCard");
   triageCard.className = `triage-card ${assessment.level}`;
   triageCard.innerHTML = `
-    <img class="triage-icon" src="assets/ChatGPT Image May 10, 2026, 10_44_13 AM (5).png" alt="Safety icon" />
     <div class="triage-copy">
-      <h3>${assessment.care.title}</h3>
+      <h2>${assessment.care.title}</h2>
       <p>${assessment.care.body}</p>
+      ${assessment.level === "emergency" && careIsMedical(assessment) ? `<p class="who-to-see">Who to see: <strong>${assessment.specialty}</strong></p>` : ""}
       ${assessment.care.calls.length ? `<div class="triage-calls">${assessment.care.calls.map(([number, label]) => `<a class="triage-call" href="tel:${number}">${label}</a>`).join("")}</div>` : ""}
     </div>
-  `;
-
-  byId("summaryGrid").innerHTML = `
-    <div class="summary-card summary-level"><span>Care level</span><strong>${assessment.level}</strong></div>
-    <div class="summary-card summary-specialty"><span>Best specialty</span><strong>${assessment.specialty}</strong></div>
   `;
 
   byId("confidenceCard").innerHTML = `
@@ -1912,26 +1916,39 @@ function renderResults(assessment) {
   `;
 
   byId("explainCard").innerHTML = `
-    <strong>Why this route?</strong>
+    <strong>Why we suggest this</strong>
     <ul>${explainableReasons(assessment).map((reason) => `<li>${escapeHtml(reason)}</li>`).join("")}</ul>
     <p>Possible causes considered: ${escapeHtml(assessment.differentials.map((condition) => condition.name).join(", ") || "clinician review needed")}.</p>
   `;
 
   const key = mapsApiKey.value.trim();
   if (key) {
-    placesStatus.textContent = "Loading live Google Places results...";
-    providerList.innerHTML = "";
-    renderLivePlaces(assessment, key).catch((error) => {
-      placesStatus.textContent = "Live listings are unavailable right now. Use the Google Maps links below to compare nearby care options.";
+    placesStatus.textContent = "Finding places near you…";
+    providerList.innerHTML = loadingRows;
+    withTimeLimit(Promise.race([renderLivePlaces(assessment, key), mapsKeyRefused]), 12000).catch((error) => {
+      placesStatus.textContent = "We could not load a live list just now. Use these Google Maps searches to compare places near you.";
       renderMapsFallback(assessment);
     });
     return;
   }
 
   placesStatus.textContent =
-    "Explore care through Google Maps search links. Live listings are unavailable here; check availability, ratings, and fees with the provider.";
+    "Use these Google Maps searches to compare places near you. Check opening hours, ratings and fees with the clinic.";
   renderMapsFallback(assessment);
   localStorage.setItem("carematch:lastAssessment", JSON.stringify(assessmentSnapshot()));
+}
+
+// Google reports a refused key only through this global callback; searches then never answer.
+const mapsKeyRefused = new Promise((resolve, reject) => {
+  window.gm_authFailure = () => reject(new Error("Google Maps refused this key."));
+});
+mapsKeyRefused.catch(() => {});
+
+function withTimeLimit(promise, milliseconds) {
+  return new Promise((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error("Google Maps took too long to answer.")), milliseconds);
+    promise.then(resolve, reject).finally(() => window.clearTimeout(timer));
+  });
 }
 
 function renderMapsFallback(assessment) {
@@ -1940,13 +1957,12 @@ function renderMapsFallback(assessment) {
     .map(
       (item) => `
       <article class="provider-card">
-        <img class="provider-avatar" src="assets/ChatGPT Image May 10, 2026, 10_44_13 AM (13).png" alt="Hospital icon" />
         <div class="provider-main">
-          <h4>${item.title}</h4>
+          <h3>${item.title}</h3>
           <p><strong>${item.query}</strong></p>
           <p>${item.note}</p>
           <div class="meta-row">
-            <span class="tag">${item.level} care</span>
+            <span class="tag">${howSoon(item.level)}</span>
             <span class="tag">${item.radius}</span>
             <span class="tag">${item.tier}</span>
             <span class="tag">${item.specialty}</span>
@@ -1958,8 +1974,7 @@ function renderMapsFallback(assessment) {
         </div>
         <div class="provider-score">
           <span class="score">${item.priority}</span>
-          <span class="cost">${item.cost}</span>
-          <span class="fine-print">Use Google Maps ratings, distance, open hours, call button, and recent reviews before choosing.</span>
+          <span class="cost"><small>Typical cost</small>${item.cost}</span>
         </div>
       </article>
     `,
@@ -2003,19 +2018,18 @@ async function renderLivePlaces(assessment, key) {
   }
 
   placesStatus.textContent = origin
-    ? `Live Google Places mode: results are searched near ${origin.label}. Distances are approximate unless marked as driving distance. Always call and verify availability before travelling.`
-    : "Live Google Places mode: names, ratings, addresses, and open status are coming from Google Places. Always call and verify availability before travelling.";
+    ? `Places from Google near ${origin.label}. Distances are approximate unless marked as driving. Call to check they are open and can see you before you travel.`
+    : "Places, ratings and opening hours come from Google. Call to check they are open and can see you before you travel.";
   providerList.innerHTML = places
     .map(
       (place, index) => `
       <article class="provider-card">
-        <img class="provider-avatar" src="assets/ChatGPT Image May 10, 2026, 10_44_13 AM (13).png" alt="Hospital icon" />
         <div class="provider-main">
-          <h4>${escapeHtml(place.name)}</h4>
+          <h3>${escapeHtml(place.name)}</h3>
           <p><strong>${escapeHtml(place.routeTitle)}</strong></p>
           <p>${escapeHtml(place.address || "Address not available from Places result.")}</p>
           <div class="meta-row">
-            <span class="tag">${escapeHtml(place.level)} care</span>
+            <span class="tag">${howSoon(place.level)}</span>
             <span class="tag">${escapeHtml(place.specialty)}</span>
             <span class="tag">${escapeHtml(place.distanceText || "distance unavailable")}</span>
             <span class="tag">${place.openNow}</span>
@@ -2028,7 +2042,7 @@ async function renderLivePlaces(assessment, key) {
         </div>
         <div class="provider-score">
           <span class="score">#${index + 1}</span>
-          <span class="cost">${escapeHtml(place.estimatedCost)}</span>
+          <span class="cost"><small>Typical cost, not this clinic’s price</small>${escapeHtml(place.estimatedCost)}</span>
           <span class="fine-print">Google rating: ${place.ratingText}. ${escapeHtml(place.distanceNote || "Confirm emergency/OPD availability by phone.")}</span>
         </div>
       </article>
@@ -2783,6 +2797,12 @@ function wireEvents() {
     showScreen("symptoms");
   });
 
+  symptomInput.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey)) return;
+    event.preventDefault();
+    byId("analyzeBtn").click();
+  });
+
   symptomInput.addEventListener("input", () => {
     byId("symptomError").textContent = "";
     symptomInput.removeAttribute("aria-invalid");
@@ -2869,7 +2889,7 @@ function wireEvents() {
       return;
     }
 
-    setSearchLocation("Detecting current location...");
+    setSearchLocation("Detecting current location…");
     navigator.geolocation.getCurrentPosition(
       (position) => {
         const lat = position.coords.latitude.toFixed(5);
@@ -2933,6 +2953,7 @@ function wireEvents() {
     showScreen("symptoms");
   });
 
+  byId("editSymptomsBtn").addEventListener("click", () => showScreen("symptoms"));
   byId("printBtn").addEventListener("click", () => window.print());
 }
 

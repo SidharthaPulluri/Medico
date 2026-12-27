@@ -167,3 +167,21 @@ test("deployed and local responses share security headers, and all referenced st
   assert.equal(missing.status, 404);
   assert.equal(missing.headers.get("x-content-type-options"), "nosniff");
 });
+
+test("a refused Maps key shows the backup search links instead of loading forever", async () => {
+  const { context, element } = loadApp({ places: { Place: { searchByText: () => new Promise(() => {}) } }, Geocoder: function () {} }, { config: { mapsApiKey: "refused-key" } });
+  element("symptomInput").value = "tooth pain";
+  context.startGuidedQa();
+  context.renderResults(context.assess());
+  assert.match(element("providerList").innerHTML, /loading-row/);
+  context.window.gm_authFailure();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.doesNotMatch(element("providerList").innerHTML, /loading-row/);
+  assert.match(element("providerList").innerHTML, /provider-card/);
+});
+
+test("a silent Maps service gives up after a time limit", async () => {
+  const { context } = loadApp();
+  await assert.rejects(context.withTimeLimit(new Promise(() => {}), 5), /too long/);
+  assert.equal(await context.withTimeLimit(Promise.resolve("ok"), 5), "ok");
+});
