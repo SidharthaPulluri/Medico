@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#ffffff" />
     <title>CareMatch India | Doctor Route Finder</title>
     <meta
       name="description"
@@ -16,317 +17,208 @@
     <meta property="og:title" content="CareMatch India | Doctor Route Finder" />
     <meta
       property="og:description"
-      content="Tell us how you’re feeling and explore which type of care to seek, how soon, and where to look nearby in India. Not a diagnosis."
+      content="Tell us how you’re feeling in your own words. We’ll help you find the right type of doctor in India, and how soon to go. Not a diagnosis."
     />
     <meta property="og:url" content="https://carematch-india.vercel.app/" />
     <meta property="og:image" content="https://carematch-india.vercel.app/assets/social-preview.jpg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="A patient and three doctors looking at a tablet together" />
+    <meta property="og:image:alt" content="CareMatch India: Hello. How are you feeling today? Find the right type of doctor." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="CareMatch India | Doctor Route Finder" />
     <meta
       name="twitter:description"
-      content="Tell us how you’re feeling and explore which type of care to seek, how soon, and where to look nearby in India. Not a diagnosis."
+      content="Tell us how you’re feeling in your own words. We’ll help you find the right type of doctor in India, and how soon to go. Not a diagnosis."
     />
     <meta name="twitter:image" content="https://carematch-india.vercel.app/assets/social-preview.jpg" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="alternate icon" href="/favicon.ico" />
-    <link
-      href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
-      rel="stylesheet"
-      crossorigin="anonymous"
-    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lexend:wght@400..700&family=Source+Sans+3:wght@400..700&display=swap" />
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
     <a class="skip-link" href="#symptomTitle">Skip to assessment</a>
-    <main class="route-app min-vh-100" id="mainContent">
-      <header class="app-header border-bottom">
-        <div class="container-fluid px-3 px-lg-4">
-          <div class="row g-3 align-items-center">
-            <div class="col-12 col-md">
-              <div class="wordmark d-flex align-items-center gap-3">
-                <img src="assets/ChatGPT Image May 9, 2026, 04_40_12 PM (1) (1).png" alt="CareMatch India logo" width="58" height="58" />
-                <div class="min-w-0">
-                  <strong><span>CareMatch</span> <span>India</span></strong>
-                  <small>Doctor route finder</small>
-                </div>
-              </div>
-            </div>
-            <div class="col-12 col-md text-md-center">
-              <p class="header-note mb-0">Not a diagnosis. Seek urgent help for severe or worsening symptoms.</p>
-            </div>
-            <div class="col-12 col-md-auto">
-              <button class="btn btn-light fw-bold w-100 w-md-auto" id="resetBtn" type="button">Clear assessment</button>
-            </div>
-          </div>
+    <header class="app-header">
+      <div class="wrap header-row">
+        <div class="wordmark">
+          <img src="assets/ChatGPT Image May 9, 2026, 04_40_12 PM (1) (1).png" alt="" width="44" height="44" />
+          <strong translate="no">CareMatch India</strong>
         </div>
-      </header>
-
-      <div class="emergency-access">
-        <span>In an emergency, get help now.</span>
-        <a href="tel:112">Call 112 <span aria-hidden="true">↗</span></a>
+        <button class="btn btn-quiet" id="resetBtn" type="button">Clear assessment</button>
+        <a class="emergency-access" href="tel:112"><span>Emergency?</span> Call 112</a>
       </div>
-      <nav class="progress-rail bg-white border-bottom" aria-label="Assessment progress">
+    </header>
+
+    <main class="route-app" id="mainContent">
+      <nav class="progress-rail chat" aria-label="Assessment progress">
         <p class="mobile-progress" id="mobileProgress" role="status">Step 1 of 3 · Describe symptoms</p>
-        <div class="progress-scroll d-flex">
-          <span class="progress-step active flex-fill" id="progressSymptoms" aria-current="step">Describe symptoms</span>
-          <span class="progress-step flex-fill" id="progressQuestions">Confirm symptoms &amp; safety</span>
-          <span class="progress-step flex-fill" id="progressResults">Review care options</span>
+        <div class="progress-line">
+          <span class="progress-step active" id="progressSymptoms" aria-current="step">Describe symptoms</span>
+          <span class="progress-step" id="progressQuestions">Confirm symptoms &amp; safety</span>
+          <span class="progress-step" id="progressResults">Review care options</span>
         </div>
       </nav>
 
       <form id="assessmentForm" autocomplete="off" data-form-type="other">
         <section class="screen active" id="symptomScreen" aria-labelledby="symptomTitle">
-          <div class="hero-band">
-            <div class="container-fluid px-3 px-lg-4">
-              <div class="row g-4 g-xl-5 align-items-start">
-                <section class="col-12 col-lg-8 route-input intake-chat">
-                  <div class="input-heading">
-                    <span class="eyebrow">A clearer next step</span>
-                    <h1 id="symptomTitle" tabindex="-1">Tell us how you’re feeling.</h1>
-                    <p>Start with your symptoms. We’ll help you explore which type of care to seek.</p>
-                  </div>
-                  <div class="conversation-panel card border-0 shadow-sm" aria-label="Describe your symptoms">
-                    <div class="card-body p-3 p-md-4">
-                      <label class="symptom-field chat-input" for="symptomInput">
-                        <span class="field-label">Your symptoms</span>
-                        <textarea class="form-control" id="symptomInput" name="symptoms" rows="4" maxlength="2000"
-                          autocomplete="off" aria-describedby="symptomHint symptomError"
-                          placeholder="For example, I’ve had a dry cough and fever for two days…"></textarea>
-                      </label>
-                      <p class="input-hint" id="symptomHint">Include when it started and how it affects you. Please leave out names and contact details.</p>
-                      <p class="input-error" id="symptomError" role="alert"></p>
-                      <div class="primary-actions d-flex flex-column flex-sm-row align-items-sm-center gap-2">
-                        <button class="btn btn-success fw-bold" id="analyzeBtn" type="button">Continue to symptom questions <span aria-hidden="true">→</span></button>
-                        <button class="demo-link" id="sampleNeuroBtn" type="button">Try a demo</button>
-                      </div>
-                      <p class="intake-status" id="intakeStatus" role="status"></p>
-                      <p class="processing-note">Continuing sends your symptom text to our server and may use Google Gemini to help interpret it. <a id="privacyLink" href="#privacyDetails">How your information is used</a></p>
-                    </div>
-                  </div>
-                  <div class="quick-examples d-flex flex-wrap gap-2 mt-3" aria-label="Example symptoms">
-                    <span class="example-label">Try an example</span>
-                    <button class="btn btn-outline-success btn-sm" type="button" data-example="toothache">Toothache</button>
-                    <button class="btn btn-outline-success btn-sm" type="button" data-example="kadupu noppi loose motions">Kadupu noppi</button>
-                    <button class="btn btn-outline-success btn-sm" type="button" data-example="ear pain blocked ear">Ear pain</button>
-                    <button class="btn btn-outline-success btn-sm" type="button" data-example="baby fever not feeding very drowsy">Baby fever</button>
-                  </div>
-                  <p class="language-note">Type in English, Hinglish, or Hindi and Telugu words written in English.</p>
-                </section>
-                <aside class="col-12 col-lg-4" aria-label="About your care guidance">
-                  <div class="intake-summary">
-                    <span class="eyebrow">What happens next</span>
-                    <h2>A little context.<br />A clearer direction.</h2>
-                    <p>Confirm the symptoms we understood and answer safety questions. Then review a suggested specialty and nearby care options.</p>
-                    <div id="liveSummaryDetails" class="hidden">
-                      <div class="summary-preview-card">
-                        <span>Your description</span>
-                        <p id="liveSymptomPreview"></p>
-                      </div>
-                      <div class="summary-fact"><span>Possible care area</span><strong id="liveRoutePreview"></strong></div>
-                      <div class="summary-fact"><span>Safety check</span><strong id="liveSafetyPreview"></strong></div>
-                    </div>
-                    <p class="summary-boundary">Guidance only. This tool cannot diagnose a condition or rule out an emergency.</p>
-                  </div>
-                </aside>
+          <div class="chat">
+            <h1 id="symptomTitle" tabindex="-1">Hello. How are you feeling today?</h1>
+            <p class="lead">Tell us in your own words. We’ll help you find the right type of doctor.</p>
+            <div class="composer">
+              <label for="symptomInput">Your symptoms</label>
+              <textarea id="symptomInput" name="symptoms" rows="4" maxlength="2000"
+                autocomplete="off" aria-describedby="symptomHint symptomError"
+                placeholder="For example, I’ve had a dry cough and fever for two days…"></textarea>
+              <p class="input-error" id="symptomError" role="alert"></p>
+              <div class="composer-row">
+                <p class="input-hint" id="symptomHint">Say when it started and how it affects you. Please leave out names and contact details.</p>
+                <button class="btn btn-primary" id="analyzeBtn" type="button">Continue</button>
               </div>
+              <p class="intake-status" id="intakeStatus" role="status"></p>
+              <dl id="liveSummaryDetails" class="live-route hidden">
+                <div><dt>Possible care area</dt><dd id="liveRoutePreview"></dd></div>
+                <div><dt>Safety check</dt><dd id="liveSafetyPreview"></dd></div>
+              </dl>
             </div>
-          </div>
-          <div class="container-fluid px-3 px-lg-4 py-4 supporting-content">
-            <section class="how-it-works" aria-labelledby="howItWorksTitle">
-              <h2 id="howItWorksTitle">From symptoms to your next step</h2>
-              <div class="how-steps">
-                <article><span class="step-number" aria-hidden="true">01</span><div><h3>Describe</h3><p>Use your own words to tell us what’s bothering you.</p></div></article>
-                <article><span class="step-number" aria-hidden="true">02</span><div><h3>Confirm</h3><p>Review the matched symptoms and answer safety questions.</p></div></article>
-                <article><span class="step-number" aria-hidden="true">03</span><div><h3>Explore care</h3><p>See a suggested specialty, nearby searches, and indicative costs.</p></div></article>
-              </div>
-            </section>
+            <div class="quick-examples" role="group" aria-label="Example symptoms">
+              <span>Or try</span>
+              <button type="button" data-example="toothache">Toothache</button>
+              <button type="button" data-example="kadupu noppi loose motions">Kadupu noppi</button>
+              <button type="button" data-example="ear pain blocked ear">Ear pain</button>
+              <button type="button" data-example="baby fever not feeding very drowsy">Baby fever</button>
+              <button type="button" id="sampleNeuroBtn">See a full demo</button>
+            </div>
+            <p class="language-note">Type in English, Hinglish, or Hindi and Telugu words written in English.</p>
+            <p class="processing-note">Continuing sends your symptom text to our server and may use Google Gemini to help interpret it. <a id="privacyLink" href="#privacyDetails">How your information is used</a></p>
+            <p class="boundary">Guidance only. This tool cannot diagnose a condition or rule out an emergency.</p>
           </div>
         </section>
 
-        <section class="screen check-screen py-4" id="questionScreen" aria-labelledby="questionTitle">
-          <div class="container-fluid px-3 px-lg-4">
-            <div class="row g-3 align-items-start check-header mb-3">
-              <div class="col-12 col-md">
-                <h1 id="questionTitle" tabindex="-1">Let's confirm your symptoms</h1>
-                <p>Select all that apply. This helps us understand better and guide you to the right care.</p>
-              </div>
-              <div class="col-12 col-md-auto">
-                <button class="btn btn-outline-secondary fw-bold w-100" id="backToSymptomsBtn" type="button">Edit symptoms</button>
-              </div>
+        <section class="screen" id="questionScreen" aria-labelledby="questionTitle">
+          <div class="chat thread">
+            <h1 class="thread-title" id="questionTitle" tabindex="-1">Let’s confirm your symptoms</h1>
+            <div class="said">
+              <p id="symptomWords"></p>
+              <button class="btn btn-quiet" id="backToSymptomsBtn" type="button">Edit symptoms</button>
             </div>
 
-            <section class="red-flags-strip alert alert-danger d-none" aria-label="Emergency red flags">
-              <strong>Seek immediate emergency care if you have:</strong>
-              <span>chest pain</span>
-              <span>difficulty breathing</span>
-              <span>fainting</span>
-              <span>blood in stool or vomit</span>
-            </section>
-
-            <div class="row g-3 route-review">
-              <aside class="col-12 col-lg-4 col-xxl-3">
-                <div class="analysis-panel hidden h-100" id="analysisPanel">
-                  <div class="analysis-intro">
-                    <span class="analysis-shield" aria-hidden="true">
-                      <img src="assets/ChatGPT Image May 10, 2026, 10_44_13 AM (5).png" alt="" />
-                    </span>
-                    <span class="analysis-intro-label">Safety check</span>
-                    <h2>Confirm what is present.</h2>
-                  </div>
-                  <hr />
-                  <span class="analysis-label">Detected area</span>
-                  <span class="safety-emblem" id="safetyEmblem" aria-hidden="true"></span>
-                  <strong id="detectedArea">General health review</strong>
-                  <p id="detectedReason">I matched your description to a care area.</p>
-                  <p class="parsed-symptoms" id="parsedSymptoms">Parsed symptoms will appear here.</p>
-                  <div class="privacy-note">This is not a diagnosis. Please confirm the symptoms to get the most relevant recommendation.</div>
-                  <label class="hidden">
-                    Adjust if needed
-                    <select id="categoryReview" name="categoryReview"></select>
-                  </label>
-                </div>
-              </aside>
-
-              <section class="col-12 col-lg-8 col-xxl-9 question-column">
-                <fieldset id="suggestedSymptomsField" class="question-block hidden">
-                  <legend>Matched symptoms</legend>
-                  <div class="symptom-list" id="symptomOptions"></div>
-                </fieldset>
-
-                <fieldset id="dynamicQuestions" class="question-block dynamic-questions hidden"></fieldset>
-
-                <div class="hidden">
-                  <input id="severity" name="severity" type="range" min="1" max="10" value="4" />
-                  <span id="severityValue">4</span>
-                  <select id="onset" name="onset">
-                    <option value="minutes">Within minutes</option>
-                    <option value="hours">Within hours</option>
-                    <option value="days" selected>1-3 days ago</option>
-                    <option value="weeks">More than a week ago</option>
-                  </select>
-                  <select id="ageGroup" name="ageGroup">
-                    <option value="child">Under 18</option>
-                    <option value="adult" selected>18-64</option>
-                    <option value="older">65+</option>
-                  </select>
-                  <input id="location" name="location" value="near me" autocomplete="off" data-form-type="other" />
-                  <select id="budget" name="budget">
-                    <option value="balanced" selected>Balanced cost and quality</option>
-                    <option value="budget">Lowest reasonable cost</option>
-                    <option value="quality">Highest quality first</option>
-                  </select>
-                  <select id="distancePreference" name="distancePreference">
-                    <option value="nearby" selected>Nearby first</option>
-                    <option value="balanced">Balanced distance and quality</option>
-                    <option value="wide">Wider search for better options</option>
-                  </select>
-                  <input id="mapsApiKey" name="mapsApiKey" type="hidden" autocomplete="off" data-form-type="other" />
-                </div>
-
-                <button class="btn btn-success btn-lg w-100 recommendation-button" type="submit">
-                  <span class="cta-icon" aria-hidden="true">
-                    <img src="assets/ChatGPT Image May 10, 2026, 10_44_13 AM (5).png" alt="" />
-                  </span>
-                  <span class="cta-copy">
-                    <strong>Show recommendation</strong>
-                    <small>Get the most suitable care options for you</small>
-                  </span>
-                  <span class="cta-arrow" aria-hidden="true">→</span>
-                </button>
-              </section>
+            <div class="bubble">
+              <div class="analysis-panel hidden" id="analysisPanel">
+                <h2>That sounds like <span id="detectedArea">general health</span>.</h2>
+                <p id="detectedReason">I matched your description to a care area.</p>
+                <p class="parsed-symptoms" id="parsedSymptoms"></p>
+                <label class="hidden">
+                  Adjust if needed
+                  <select id="categoryReview" name="categoryReview"></select>
+                </label>
+              </div>
+              <fieldset id="suggestedSymptomsField" class="hidden">
+                <legend>Which of these do you have?</legend>
+                <div class="choice-list" id="symptomOptions"></div>
+              </fieldset>
             </div>
+
+            <div id="dynamicQuestions" class="dynamic-questions hidden"></div>
+
+            <div class="hidden">
+              <input id="severity" name="severity" type="range" min="1" max="10" value="4" />
+              <span id="severityValue">4</span>
+              <select id="onset" name="onset">
+                <option value="minutes">Within minutes</option>
+                <option value="hours">Within hours</option>
+                <option value="days" selected>1-3 days ago</option>
+                <option value="weeks">More than a week ago</option>
+              </select>
+              <select id="ageGroup" name="ageGroup">
+                <option value="child">Under 18</option>
+                <option value="adult" selected>18-64</option>
+                <option value="older">65+</option>
+              </select>
+              <input id="location" name="location" value="near me" autocomplete="off" data-form-type="other" />
+              <select id="budget" name="budget">
+                <option value="balanced" selected>Balanced cost and quality</option>
+                <option value="budget">Lowest reasonable cost</option>
+                <option value="quality">Highest quality first</option>
+              </select>
+              <select id="distancePreference" name="distancePreference">
+                <option value="nearby" selected>Nearby first</option>
+                <option value="balanced">Balanced distance and quality</option>
+                <option value="wide">Wider search for better options</option>
+              </select>
+              <input id="mapsApiKey" name="mapsApiKey" type="hidden" autocomplete="off" data-form-type="other" />
+            </div>
+
+            <button class="btn btn-primary recommendation-button" type="submit">Show recommendation</button>
+            <p class="boundary">This is not a diagnosis.</p>
           </div>
         </section>
       </form>
 
-      <section class="screen results-screen py-4" id="resultsScreen" aria-live="polite" aria-labelledby="resultsTitle">
-        <div class="container-fluid px-3 px-lg-4">
-          <header class="row g-3 align-items-start result-header mb-4">
-            <div class="col-12 col-md">
-              <span class="eyebrow">Recommended next step</span>
-              <h1 id="resultsTitle" tabindex="-1">Doctor route</h1>
-              <p>Based on your symptoms, we recommend the following care options.</p>
+      <section class="screen" id="resultsScreen" aria-live="polite" aria-labelledby="resultsTitle">
+        <div class="chat thread">
+          <h1 class="thread-title" id="resultsTitle" tabindex="-1">Your next step</h1>
+          <div class="said">
+            <p id="resultWords"></p>
+            <div class="said-actions">
+              <button class="btn btn-quiet" id="editSymptomsBtn" type="button">Edit symptoms</button>
+              <button class="btn btn-quiet" id="printBtn" type="button">Print</button>
             </div>
-            <div class="col-12 col-md-auto">
-              <button class="btn btn-outline-secondary fw-bold w-100" id="printBtn" type="button">Print summary</button>
-            </div>
-          </header>
+          </div>
 
           <div id="emptyState" class="empty-state hidden"></div>
 
           <div id="results" class="results hidden">
-            <div class="row g-3 g-xl-4 align-items-start">
-              <section class="col-12 col-xxl-4 answer-panel-column">
-                <div class="answer-panel">
-                  <div class="triage-card" id="triageCard"></div>
-                  <div class="summary-grid" id="summaryGrid"></div>
-                  <div class="confidence-card" id="confidenceCard"></div>
-                  <div class="explain-card" id="explainCard"></div>
-                </div>
-              </section>
-
-              <section class="col-12 col-xxl-8 provider-panel-column">
-                <div class="provider-panel">
-                  <div class="provider-toolbar">
-                    <h2>Where to look</h2>
-                    <div class="row g-2 g-lg-3 align-items-end toolbar-actions">
-                      <label class="col-12 col-lg-4 address-search">
-                        <span>Search near (PIN code)</span>
-                        <input
-                          class="form-control"
-                          id="addressInput"
-                          name="careArea"
-                          type="text"
-                          value="near me"
-                          autocomplete="street-address"
-                          placeholder="Enter area, city, pincode, or address"
-                        />
-                      </label>
-                      <div class="col-12 col-sm-4 col-lg-auto">
-                        <button class="btn btn-outline-secondary fw-bold w-100" id="applyAddressBtn" type="button">Search</button>
-                      </div>
-                      <label class="col-12 col-lg distance-control">
-                        <span>Distance</span>
-                        <input class="form-range" id="distanceRange" type="range" min="0" max="2" step="1" value="0" aria-label="Search distance" />
-                        <output id="distanceLabel">Closest</output>
-                      </label>
-                      <div class="col-12 col-sm-4 col-lg-3">
-                        <select class="form-select" id="sortProviders" name="sortProviders" aria-label="Sort providers">
-                          <option value="fit">Best route</option>
-                          <option value="cost">Cost-conscious route</option>
-                          <option value="rating">Higher-quality route</option>
-                        </select>
-                      </div>
-                      <div class="col-12 col-sm-4 col-lg-auto">
-                        <button class="btn btn-outline-success fw-bold w-100" id="useLocationBtn" type="button">Use location</button>
-                      </div>
-                    </div>
-                  </div>
-                  <div id="placesStatus" class="places-status" role="status"></div>
-                  <div id="providerList" class="provider-list"></div>
-                </div>
-              </section>
-            </div>
+            <div class="triage-card" id="triageCard"></div>
+            <section class="bubble provider-panel" aria-labelledby="providersTitle">
+              <h2 id="providersTitle">Where to look</h2>
+              <div class="provider-toolbar">
+                <label class="address-search">
+                  <span>Area, city or PIN code</span>
+                  <input id="addressInput" name="careArea" type="text" value="near me" autocomplete="street-address" spellcheck="false" placeholder="Hyderabad or 500001…" />
+                </label>
+                <button class="btn btn-secondary" id="applyAddressBtn" type="button">Search</button>
+                <button class="btn btn-secondary" id="useLocationBtn" type="button">Use location</button>
+                <label class="sort-control">
+                  <span>Show first</span>
+                  <select id="sortProviders" name="sortProviders">
+                    <option value="fit">Best match</option>
+                    <option value="cost">Lower cost</option>
+                    <option value="rating">Higher rated</option>
+                  </select>
+                </label>
+                <label class="distance-control">
+                  <span>Distance: <output id="distanceLabel">Closest</output></span>
+                  <input id="distanceRange" type="range" min="0" max="2" step="1" value="0" aria-label="Search distance" />
+                </label>
+              </div>
+              <p id="placesStatus" class="places-status" role="status"></p>
+              <div id="providerList" class="provider-list"></div>
+            </section>
+            <aside class="bubble answer-panel" aria-label="About this suggestion">
+              <div class="explain-card" id="explainCard"></div>
+              <div class="confidence-card" id="confidenceCard"></div>
+            </aside>
           </div>
         </div>
       </section>
-
-      <div class="privacy-section">
-        <details id="privacyDetails">
-          <summary>How your information is used</summary>
-          <p>Your symptom text is sent to this site’s server when you continue. If Google Gemini is configured, the server sends that text to Google for interpretation; otherwise, the app uses available local processing.</p>
-          <p>Your latest assessment, including symptom text, answers, and search area, can be saved in this browser and restored on your next visit. Use <strong>Clear assessment</strong> to remove that saved assessment and reset this page. Clearing the browser copy does not delete information already processed by external services.</p>
-          <p>Nearby searches use Google Maps or Google Places. Using location shares your coordinates for that search. Enter an area or PIN code if you prefer. Costs are indicative estimates, not confirmed provider quotes.</p>
-        </details>
-      </div>
-      <p class="legal-line">
-        CareMatch provides informational care-routing guidance only. It is not a diagnosis, prescription, or replacement
-        for a qualified clinician.
-      </p>
     </main>
+
+    <footer class="app-footer">
+      <div class="wrap">
+      <details id="privacyDetails">
+        <summary>How your information is used</summary>
+        <p>Your symptom text is sent to this site’s server when you continue. If Google Gemini is configured, the server sends that text to Google for interpretation; otherwise, the app uses available local processing.</p>
+        <p>Your latest assessment, including symptom text, answers, and search area, can be saved in this browser and restored on your next visit. Use <strong>Clear assessment</strong> to remove that saved assessment and reset this page. Clearing the browser copy does not delete information already processed by external services.</p>
+        <p>Nearby searches use Google Maps or Google Places. Using location shares your coordinates for that search. Enter an area or PIN code if you prefer. Costs are indicative estimates, not confirmed provider quotes.</p>
+      </details>
+        <p class="legal-line">
+          CareMatch provides informational care-routing guidance only. It is not a diagnosis, prescription, or
+          replacement for a qualified clinician.
+        </p>
+      </div>
+    </footer>
 
     <script src="/api/config.js"></script>
     <script src="ml-router-model.js"></script>

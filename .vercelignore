@@ -1,5 +1,6 @@
 .git
 .agents
+.claude
 models
 tests/public_data
 tests/private_data

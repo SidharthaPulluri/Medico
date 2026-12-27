@@ -70,6 +70,8 @@ function openApp({ intake = null, storage = {} } = {}) {
     answer: (value) => handlers.get("dynamicQuestions:change")({ target: { name: "question", value, checked: true } }),
     warningSigns: (value) => handlers.get("dynamicQuestions:change")({ target: { name: "warningSigns", value, checked: true } }),
     changeArea: (value) => handlers.get("categoryReview:change")({ target: { value } }),
+    key: (event) => handlers.get("symptomInput:keydown")({ preventDefault() {}, ...event }),
+    editSymptoms: () => handlers.get("editSymptomsBtn:click")(),
     submit: () => handlers.get("assessmentForm:submit")({ preventDefault() {} }),
     level: () => element("triageCard").className.replace("triage-card ", ""),
     advice: () => element("triageCard").innerHTML,
@@ -369,4 +371,51 @@ test("the page stops waiting if the symptom reader hangs", async () => {
   const app = openApp();
   await app.describe("mild tooth pain");
   assert.ok(app.fetchOptions[0].signal instanceof AbortSignal);
+});
+
+test("Ctrl+Enter or Cmd+Enter in the symptom box continues, plain Enter does not", () => {
+  const app = openApp();
+  let clicks = 0;
+  app.element("analyzeBtn").click = () => { clicks += 1; };
+  app.key({ key: "Enter" });
+  assert.equal(clicks, 0);
+  app.key({ key: "Enter", ctrlKey: true });
+  app.key({ key: "Enter", metaKey: true });
+  assert.equal(clicks, 2);
+});
+
+test("visitors can go back from the result to edit their symptoms", async () => {
+  const app = await assessText("I cannot breathe");
+  assert.equal(app.screen(), "results");
+  app.editSymptoms();
+  assert.equal(app.screen(), "symptoms");
+  assert.equal(app.element("symptomInput").value, "I cannot breathe");
+});
+
+test("care options say how soon in plain words", async () => {
+  const app = await assessText("mild tooth pain");
+  assert.match(app.element("providerList").innerHTML, /Within 1 to 3 days/);
+  assert.doesNotMatch(app.element("providerList").innerHTML, /soon care/);
+});
+
+test("the visitor's own words are shown back as plain text on both later pages", async () => {
+  const typed = '<img src=x onerror=alert(1)> mild tooth pain & "fever"';
+  const app = await assessText(typed);
+  for (const id of ["symptomWords", "resultWords"]) {
+    assert.equal(app.element(id).textContent, typed);
+    assert.equal(app.element(id).innerHTML, "", "typed text must never be used as page code");
+  }
+});
+
+test("the result names the doctor and how soon in one sentence", async () => {
+  assert.match((await assessText("mild tooth pain")).advice(), /See a dentist within 1 to 3 days\./);
+});
+
+test("the warning-sign question lists every sign", async () => {
+  const app = openApp();
+  await app.describe("mild tooth pain");
+  const questions = app.element("dynamicQuestions").innerHTML;
+  for (const sign of ["Chest pain or pressure", "Trouble breathing", "Fainting", "Confusion", "Weakness on one side", "Heavy bleeding", "Poisoning", "Thoughts of self-harm"]) {
+    assert.match(questions, new RegExp(`<li>${sign}</li>`));
+  }
 });

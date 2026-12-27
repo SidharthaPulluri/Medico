@@ -42,14 +42,14 @@ afterEach(() => {
   }
 });
 
-async function callApi(body) {
+async function callApi(body, ip = "192.0.2.1") {
   const result = { headers: {} };
   const res = {
     setHeader: (name, value) => { result.headers[name] = value; },
     status(code) { result.status = code; return res; },
     json(value) { result.body = value; },
   };
-  await handler({ method: "POST", body, on(event, done) { if (event === "data") done(JSON.stringify(body)); if (event === "end") done(); } }, res);
+  await handler({ method: "POST", body, headers: { "x-forwarded-for": ip }, on(event, done) { if (event === "data") done(JSON.stringify(body)); if (event === "end") done(); } }, res);
   return result;
 }
 
@@ -122,4 +122,38 @@ for (const body of [null, "text", 5]) {
 
 test("the local server rejects a null body without crashing", async () => {
   assert.equal((await callLocalServer("null")).status, 400);
+});
+
+const tooth = { symptoms: "tooth pain" };
+
+async function callTimes(count, ip) {
+  const statuses = [];
+  for (let index = 0; index < count; index += 1) statuses.push((await callApi(tooth, typeof ip === "function" ? ip(index) : ip)).status);
+  return statuses;
+}
+
+test("one address gets 20 requests a minute, then a 429 that never reaches Google", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 10 * 60_000 });
+  assert.deepEqual([...new Set(await callTimes(20, "198.51.100.1"))], [200]);
+  const blocked = await callApi(tooth, "198.51.100.1");
+  assert.equal(blocked.status, 429);
+  assert.deepEqual(blocked.body, { error: "Too many requests. Please try again shortly." });
+  assert.ok(Number(blocked.headers["Retry-After"]) >= 1 && Number(blocked.headers["Retry-After"]) <= 60);
+  assert.equal(googleCalls.length, 20);
+  assert.equal((await callApi(tooth, "198.51.100.2")).status, 200, "other visitors are unaffected");
+  t.mock.timers.tick(60_000);
+  assert.equal((await callApi(tooth, "198.51.100.1")).status, 200, "the limit resets after a minute");
+});
+
+test("many addresses together are capped at 100 requests a minute", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 20 * 60_000 });
+  const statuses = await callTimes(101, (index) => `203.0.113.${index}`);
+  assert.equal(statuses.filter((status) => status === 200).length, 100);
+  assert.equal(statuses.at(-1), 429);
+});
+
+test("rejected input does not use up a visitor's requests", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 30 * 60_000 });
+  for (let index = 0; index < 25; index += 1) await callApi({}, "198.51.100.3");
+  assert.equal((await callApi(tooth, "198.51.100.3")).status, 200);
 });

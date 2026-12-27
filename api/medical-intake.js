@@ -119,6 +119,36 @@ function sanitizeMedicalIntake(raw) {
   };
 }
 
+// Protects the Gemini quota. Counts live in this function instance's memory, so this is a second
+// layer behind the Vercel Firewall rule, not a replacement for it.
+// Many visitors can share one mobile-network address, so the per-address limit is not tight.
+const WINDOW_MS = 60_000;
+const MAX_PER_ADDRESS = 20;
+const MAX_PER_INSTANCE = 100;
+let windowStart = 0;
+let windowTotal = 0;
+let windowCounts = new Map();
+
+// Returns 0 when allowed, or the seconds to wait.
+function secondsUntilAllowed(address) {
+  const now = Date.now();
+  if (now - windowStart >= WINDOW_MS) {
+    windowStart = now;
+    windowTotal = 0;
+    windowCounts = new Map();
+  }
+  const count = windowCounts.get(address) || 0;
+  if (count >= MAX_PER_ADDRESS || windowTotal >= MAX_PER_INSTANCE) return Math.ceil((windowStart + WINDOW_MS - now) / 1000);
+  windowCounts.set(address, count + 1);
+  windowTotal += 1;
+  return 0;
+}
+
+function clientAddress(req) {
+  // Vercel overwrites x-forwarded-for, so visitors cannot fake it.
+  return String(req.headers?.["x-forwarded-for"] || "unknown").split(",")[0].trim();
+}
+
 async function handler(req, res) {
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
@@ -153,6 +183,13 @@ async function handler(req, res) {
       reason: "Gemini_Api is not configured on the deployed server. Local browser routing is being used.",
       source: "rules-only",
     });
+    return;
+  }
+
+  const wait = secondsUntilAllowed(clientAddress(req));
+  if (wait) {
+    res.setHeader("Retry-After", String(wait));
+    res.status(429).json({ error: "Too many requests. Please try again shortly." });
     return;
   }
 

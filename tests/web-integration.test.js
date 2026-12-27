@@ -185,6 +185,7 @@ test("search and social tags describe the current homepage", () => {
   assert.ok(meta("description").length >= 70 && meta("description").length <= 160);
   for (const name of ["description", "og:description", "twitter:description"]) assert.match(meta(name), /not a diagnosis/i);
   assert.equal(meta("og:image"), meta("twitter:image"));
+  assert.ok(meta("og:image:alt").includes(html.match(/<h1 id="symptomTitle"[^>]*>([^<]*)</)[1]), "the preview must show the current greeting");
   const image = path.join(root, new URL(meta("og:image")).pathname);
   assert.ok(fs.statSync(image).size < 300_000, "link previews need a small image");
 });
@@ -202,4 +203,22 @@ test("robots.txt and sitemap.xml are served and point to the live homepage", asy
   const sitemap = await fetch(`${base}/sitemap.xml`);
   assert.match(sitemap.headers.get("content-type"), /application\/xml/);
   assert.match(await sitemap.text(), /<loc>https:\/\/carematch-india\.vercel\.app\/<\/loc>/);
+});
+
+test("a refused Maps key shows the backup search links instead of loading forever", async () => {
+  const { context, element } = loadApp({ places: { Place: { searchByText: () => new Promise(() => {}) } }, Geocoder: function () {} }, { config: { mapsApiKey: "refused-key" } });
+  element("symptomInput").value = "tooth pain";
+  context.startGuidedQa();
+  context.renderResults(context.assess());
+  assert.match(element("providerList").innerHTML, /loading-row/);
+  context.window.gm_authFailure();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.doesNotMatch(element("providerList").innerHTML, /loading-row/);
+  assert.match(element("providerList").innerHTML, /provider-card/);
+});
+
+test("a silent Maps service gives up after a time limit", async () => {
+  const { context } = loadApp();
+  await assert.rejects(context.withTimeLimit(new Promise(() => {}), 5), /too long/);
+  assert.equal(await context.withTimeLimit(Promise.resolve("ok"), 5), "ok");
 });
