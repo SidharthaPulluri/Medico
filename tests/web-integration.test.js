@@ -168,6 +168,43 @@ test("deployed and local responses share security headers, and all referenced st
   assert.equal(missing.headers.get("x-content-type-options"), "nosniff");
 });
 
+test("search and social tags describe the current homepage", () => {
+  const site = "https://carematch-india.vercel.app/";
+  const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  const head = html.split("</head>")[0];
+  const meta = (name) => {
+    const tags = [...head.matchAll(new RegExp(`<meta\\s+(?:name|property)="${name}"\\s+content="([^"]*)"`, "g"))];
+    assert.equal(tags.length, 1, `expected one ${name} tag`);
+    return tags[0][1];
+  };
+  const title = head.match(/<title>([^<]*)<\/title>/)[1];
+  assert.equal(head.match(/<link rel="canonical" href="([^"]*)"/)[1], site);
+  assert.equal(meta("og:url"), site);
+  assert.equal(meta("og:title"), title);
+  assert.equal(meta("twitter:title"), title);
+  assert.ok(meta("description").length >= 70 && meta("description").length <= 160);
+  for (const name of ["description", "og:description", "twitter:description"]) assert.match(meta(name), /not a diagnosis/i);
+  assert.equal(meta("og:image"), meta("twitter:image"));
+  assert.ok(meta("og:image:alt").includes(html.match(/<h1 id="symptomTitle"[^>]*>([^<]*)</)[1]), "the preview must show the current greeting");
+  const image = path.join(root, new URL(meta("og:image")).pathname);
+  assert.ok(fs.statSync(image).size < 300_000, "link previews need a small image");
+});
+
+test("robots.txt and sitemap.xml are served and point to the live homepage", async (t) => {
+  const server = require("../server.js");
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); }));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const robots = await fetch(`${base}/robots.txt`);
+  assert.match(robots.headers.get("content-type"), /text\/plain/);
+  const robotsText = await robots.text();
+  assert.match(robotsText, /Disallow: \/api\//);
+  assert.match(robotsText, /Sitemap: https:\/\/carematch-india\.vercel\.app\/sitemap\.xml/);
+  const sitemap = await fetch(`${base}/sitemap.xml`);
+  assert.match(sitemap.headers.get("content-type"), /application\/xml/);
+  assert.match(await sitemap.text(), /<loc>https:\/\/carematch-india\.vercel\.app\/<\/loc>/);
+});
+
 test("a refused Maps key shows the backup search links instead of loading forever", async () => {
   const { context, element } = loadApp({ places: { Place: { searchByText: () => new Promise(() => {}) } }, Geocoder: function () {} }, { config: { mapsApiKey: "refused-key" } });
   element("symptomInput").value = "tooth pain";
