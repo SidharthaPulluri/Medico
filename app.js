@@ -18,7 +18,7 @@ const categories = [
       { id: "speech", label: "Trouble speaking or understanding words", risk: 4 },
       { id: "vision", label: "New vision loss or double vision", risk: 3 },
       { id: "oneSide", label: "Symptoms are stronger on one side of the body", risk: 4 },
-      { id: "breathingOk", label: "Can you breathe normally right now?", risk: 0, inverseRisk: 4 },
+      { id: "breathingTrouble", label: "Trouble breathing right now", risk: 5 },
     ],
   },
   {
@@ -38,7 +38,7 @@ const categories = [
       { id: "sweat", label: "Cold sweat, nausea, or clammy skin", risk: 3 },
       { id: "exertion", label: "Worse during walking, stairs, or exertion", risk: 2 },
       { id: "historyHeart", label: "Known heart disease or high blood pressure", risk: 2 },
-      { id: "breathingOk", label: "Can you breathe normally right now?", risk: 0, inverseRisk: 4 },
+      { id: "breathingTrouble", label: "Trouble breathing right now", risk: 5 },
     ],
   },
   {
@@ -57,7 +57,7 @@ const categories = [
       { id: "trauma", label: "Pain started after fall, crash, or heavy impact", risk: 3 },
       { id: "feverBone", label: "Fever with joint or back pain", risk: 3 },
       { id: "bladder", label: "Loss of bladder or bowel control", risk: 5 },
-      { id: "walkingNow", label: "Can you stand or walk safely?", risk: 0, inverseRisk: 3 },
+      { id: "cannotWalk", label: "Cannot stand or walk safely", risk: 3 },
     ],
   },
   {
@@ -95,7 +95,7 @@ const categories = [
       { id: "rigid", label: "Hard belly or severe pain when touched", risk: 4 },
       { id: "pregnant", label: "Pregnant or could be pregnant", risk: 3 },
       { id: "feverGI", label: "High fever with stomach symptoms", risk: 3 },
-      { id: "breathingOk", label: "Can you breathe normally right now?", risk: 0, inverseRisk: 4 },
+      { id: "breathingTrouble", label: "Trouble breathing right now", risk: 5 },
     ],
   },
   {
@@ -257,10 +257,19 @@ const categories = [
     questions: [
       { id: "worse", label: "Symptoms are getting worse or spreading", risk: 2 },
       { id: "feverGeneral", label: "Fever, weakness, or body aches are present", risk: 2 },
-      { id: "breathingOk", label: "Can you breathe normally right now?", risk: 0, inverseRisk: 4 },
+      { id: "unsafe", label: "You may hurt yourself or someone else", risk: 5 },
+      { id: "breathingTrouble", label: "Trouble breathing right now", risk: 5 },
     ],
   },
 ];
+
+// A required yes/no question in every care area, so safety does not depend on recognising wording.
+const warningSignQuestion = {
+  id: "severeWarning",
+  label: "Chest pain or pressure, trouble breathing, fainting, confusion, weakness on one side, heavy bleeding, poisoning, or thoughts of self-harm",
+  risk: 5,
+};
+categories.forEach((category) => category.questions.unshift(warningSignQuestion));
 
 const providers = [
   {
@@ -510,6 +519,7 @@ const state = {
   categoryId: "neuro",
   selectedSymptoms: new Set(),
   selectedQuestions: new Set(),
+  warningAnswer: "",
   lastAssessment: null,
   medicalIntake: null,
 };
@@ -1024,7 +1034,9 @@ function renderGuidedQuestions() {
       .slice(0, 4)
       .map(prettySymptomToken)
       .join(", ");
-    parsedSymptoms.textContent = `Parsed symptoms: ${parsed || "Not listed"}.`;
+    parsedSymptoms.textContent = state.medicalIntake
+      ? `Parsed symptoms: ${parsed || "Not listed"}.`
+      : "Our full symptom reader is unavailable, so only basic word matching was used. Please check every answer carefully.";
   }
   renderCategories();
 
@@ -1040,8 +1052,18 @@ function renderGuidedQuestions() {
     .join("");
 
   dynamicQuestions.innerHTML = `
+    <fieldset class="warning-check" aria-describedby="warningError">
+      <legend>Is any of this happening now?</legend>
+      <p>${warningSignQuestion.label}</p>
+      <div class="warning-options">
+        <label><input type="radio" name="warningSigns" value="yes" ${state.warningAnswer === "yes" ? "checked" : ""} /> Yes</label>
+        <label><input type="radio" name="warningSigns" value="no" ${state.warningAnswer === "no" ? "checked" : ""} /> No, none of these</label>
+      </div>
+      <p class="warning-error" id="warningError" role="alert"></p>
+    </fieldset>
     <legend>Follow-up questions</legend>
     ${category.questions
+      .filter((question) => question !== warningSignQuestion)
       .map(
         (question) => `
           <label class="question-item" style="--item-icon: url('${iconPath}')">
@@ -1054,8 +1076,211 @@ function renderGuidedQuestions() {
   `;
 }
 
+// Emergency wording in English, Hinglish, and Telugu written in English letters.
+// Patterns run on normalizeText() output: lowercase, no punctuation, so "can't" is "can t".
+// When unsure, these lean towards emergency advice. Order decides the care area only.
+// These rules need clinician review before real-world use.
+const CANNOT = "(?:can ?not|can t|cant|unable to|not able to|could not|couldn t|struggling to)";
+const emergencyRules = [
+  {
+    id: "self-harm",
+    categoryId: "mental",
+    label: "thoughts of suicide or self-harm",
+    patterns: [
+      /\bsuicid\w*/,
+      /\bself ?harm\w*/,
+      /\bkill(?:ing)? (?:myself|himself|herself|themselves)\b/,
+      /\b(?:hurt|harm|hurting|harming|cutting) myself\b/,
+      /\b(?:end|ending|take|taking) (?:my|his|her) (?:own )?life\b/,
+      /\bend it all\b/,
+      /\b(?:want|wants|wish|wanna|rather|better)(?: \w+){0,3} (?:die|dead)\b/,
+      /\b(?:don t|dont|do not|doesn t|does not|not) want to (?:live|be alive|exist|wake up)\b/,
+      /\bno reason to live\b|\bnot worth living\b|\bno point (?:in )?living\b/,
+      /\bhang(?:ed|ing)? (?:myself|himself|herself)\b/,
+      /\bending (?:everything|it)\b/,
+      /\b(?:cut|slit|slashed)(?: \w+){0,2} wrists?\b/,
+      /\b(?:aa?tma ?hatya|khud ?kh?ushi)\b/,
+      /\b(?:marna|mar ja\w*|marne)(?: \w+){0,2} (?:chaht\w*|hai|mann|man)\b/,
+      /\b(?:jeena|jina|jeene)(?: \w+){0,3} (?:nahi|nahin|nhi)\b/,
+      /\b(?:chani|chacc?hi|sacc?hi) ?po\w*/,
+      /\bb(?:r)?ath?akalan\w*/,
+    ],
+  },
+  {
+    id: "pregnancy",
+    categoryId: "women",
+    label: "a warning sign in pregnancy",
+    patterns: [/\bpregnan\w*\b.*\bbleed\w*/, /\bbleed\w*\b.*\bpregnan\w*/, /\bpregnan\w*\b.*\bbaby\b.*\b(?:not moving|stopped moving)\b/, /\bpregnan\w*\b.*\b(?:severe headache|blurred vision)\b/],
+  },
+  {
+    id: "infant",
+    categoryId: "child",
+    label: "warning signs in a baby",
+    patterns: [/\b(?:baby|infant|newborn)\b.*\b(?:not (?:feeding|drinking|waking)|drowsy|limp|lethargic|very cold|(?:had|having|got) a fit)\b/],
+  },
+  {
+    id: "chest",
+    categoryId: "heart",
+    label: "chest pain or a possible heart attack",
+    patterns: [
+      /\bheart(?: is)? (?:hurts|hurting|paining)\b/,
+      /\bheart attack\b|\bcardiac arrest\b/,
+      /\bchest(?: (?:feels?|feeling|is|has|got|very|so|really|and|a|bit|some)){0,3} (?:pain\w*|pressure|tight\w*|heavy|heaviness|crushing|squeezing|hurts|hurting)\b/,
+      /\b(?:pain|pressure|tightness|heaviness|squeezing)(?: (?:in|on|across|of|the|my|his|her|left|right|side|centre|center)){1,4} chest\b/,
+      /\b(?:heavy|tight) chest\b/,
+      /\b(?:clutching|holding|sitting on|weight on)(?: \w+)? chest\b/,
+      /\b(?:seene|sine|seena|chh?aa?th?i|chest)(?: \w+){0,2} (?:dard|dabav|bhaa?ri|jakdan)\b/,
+      /\bdil ka daura\b/,
+      /\b(?:chh?aa?th?i|gunde|chest)\w*(?: \w+){0,2} (?:nopp?i|baruvu\w*|pattes\w*)\b/,
+      /\bgunde ?potu\b/,
+    ],
+  },
+  {
+    id: "stroke",
+    categoryId: "neuro",
+    label: "possible stroke signs",
+    patterns: [
+      /\bstroke\b/,
+      /\bparaly(?:sis|sed|zed)\b/,
+      /\b(?:face|mouth|facial|smile)(?: (?:is|has|has gone|went|was|one|side|on|of|his|her|my|suddenly|started)){0,4} (?:droop\w*|crooked|twisted|numb|sagging|uneven)\b/,
+      /\bfell\b.*\bnot (?:talking|speaking)\b/,
+      /\b(?:droop\w*|crooked|twisted) (?:face|mouth|smile)\b/,
+      /\b(?:slurred|slurring|garbled)\b/,
+      new RegExp(`\\b${CANNOT} (?:speak|talk)\\b`),
+      /\b(?:trouble|difficulty) (?:speaking|talking)\b|\b(?:talking|speaking) (?:funny|strange\w*|weird\w*)\b/,
+      /\b(?:arm|leg|hand)(?: \w+){0,2} limp\b/,
+      /\blost (?:my |his |her )?(?:vision|sight|eyesight)\b/,
+      /\b(?:left|right|one) side(?: \w+){0,4} (?:weak\w*|numb\w*)\b/,
+      /\b(?:weak\w*|numb\w*)(?: \w+){0,3} (?:left|right|one) side\b/,
+      /\bsudden(?:ly)?(?: \w+){0,3} (?:weakness|numbness|blind\w*|vision loss|loss of vision)\b/,
+      /\b(?:worst|thunderclap)(?: \w+)? headache\b|\bsudden(?:ly)? severe headache\b/,
+      /\b(?:lakwa|laqwa|lakva|falij)\b/,
+      /\b(?:muh|munh|chehra)(?: \w+){0,2} tedh\w*/,
+      /\bpaksha ?vath?am\b/,
+      /\b(?:mukham|mooth?i|muthi)(?: \w+){0,2} vankar\w*/,
+    ],
+  },
+  {
+    id: "breathing",
+    categoryId: "lung",
+    label: "trouble breathing",
+    patterns: [
+      new RegExp(`\\b${CANNOT} breath(?:e|ing)?\\b(?!(?: \\w+){0,3} nose)`),
+      /\b(?:trouble|difficulty|struggling|hard time|problem)(?: (?:in|with|while))? breathing\b(?!(?: \w+){0,3} nose)/,
+      /\bbreathing (?:difficulty|trouble)\b/,
+      /\b(?:hard|difficult) to breathe?\b(?!(?: \w+){0,3} nose)/,
+      /\b(?:not|stopped) breathing\b/,
+      /\bgasping\b|\bchoking\b|\bsuffocat\w*/,
+      /\b(?:short|out) of breath\b/,
+      /\bblue lips\b|\b(?:lips|face)(?: \w+){0,2} blue\b/,
+      /\banaphyla\w*/,
+      /\btongue(?: \w+)? (?:swelling|swollen)\b|\b(?:swelling|swollen)(?: \w+){0,2} tongue\b/,
+      /\bthroat(?: \w+)? clos(?:ing|ed)\b/,
+      /\b(?:sting|stung|allerg\w*)\b.*\b(?:throat|face|lips?)(?: \w+)? (?:swelling|swollen)\b/,
+      /\bsaa?n?s(?: \w+){0,3} (?:nahi|nahin|nhi|dikkat|taklee?f|problem|phool\w*|ruk\w*|atak\w*)\b/,
+      /\bd[au]m ghut\w*/,
+      /\b(?:oo?piri|swasa|shwasa)(?: \w+)? (?:aa?da\w*|raa?va\w*|teesuko\w*|andat\w*|ibbandi|kashtam)\b/,
+    ],
+  },
+  {
+    id: "unconscious",
+    categoryId: "neuro",
+    label: "loss of consciousness or a seizure",
+    patterns: [
+      /\bunconscious\b|\bunresponsive\b|\bnot responding\b|\blost consciousness\b/,
+      /\bpassed out\b|\bcollapsed\b|\bfainted\b/,
+      /\bfoam\w*(?: \w+){0,3} mouth\b|\bshaking (?:violently|uncontrollably)\b/,
+      /\b(?:won t|not|cannot be|can t be) (?:wake|waking|woken)\b/,
+      /\bseizures?\b|\bconvuls\w*|\b(?:having|had|got|getting) fits\b/,
+      /\bbeh?osh\w*|\bmirgi\b/,
+      /\bspruha\b|\bmoorcha\b/,
+    ],
+  },
+  {
+    id: "vomiting-blood",
+    categoryId: "stomach",
+    label: "vomiting blood, or black or bloody stool",
+    patterns: [
+      /\b(?:vomit\w*|throwing up|puking|pooping|passing)(?: \w+){0,2} blood\b/,
+      /\bblood(?: (?:in|with|my|the|his|her)){0,2} (?:vomit\w*|stools?|motions?)\b/,
+      /\b(?:black|tarry|bloody)(?: (?:and|black|tarry|sticky))* (?:stools?|motions?|vomit)\b/,
+      /\bkhoon(?: \w+){0,2} ulti\w*|\bulti\w*(?: \w+){0,2} khoon\b/,
+      /\brakth?am(?: \w+){0,2} (?:vaa?nth?i|vaa?nth?ulu)\b|\b(?:vaa?nth?i|vaa?nth?ulu)\w*(?: \w+){0,2} rakth?am\b/,
+    ],
+  },
+  { id: "coughing-blood", categoryId: "lung", label: "coughing up blood", patterns: [/\bcough\w*(?: up)? blood\b/] },
+  {
+    id: "bleeding",
+    categoryId: "general",
+    label: "heavy bleeding",
+    patterns: [
+      /\b(?:profuse|uncontroll\w*|severe|non ?stop) bleeding\b/,
+      /\bblood(?: \w+){0,2} (?:pouring|gushing|spurting|not stopping|won t stop)\b/,
+      /\bkhoon(?: \w+){0,2} (?:beh|bah)\b/,
+      /\bkhoon(?: \w+){0,2} (?:nahi|nahin|nhi) ruk\w*/,
+      /\bbleeding(?: \w+){0,2} (?:heavily|a lot|profusely|uncontroll\w*|not stopping|won t stop|non ?stop)\b/,
+    ],
+    // Heavy periods need care soon, but are not a 112 call on wording alone.
+    unless: /\b(?:periods?|menstrual)\b/,
+  },
+  {
+    id: "poisoning",
+    categoryId: "general",
+    label: "possible poisoning or overdose",
+    patterns: [
+      /(?<!food )\bpoison(?:ed)?\b/,
+      /\boverdos\w*/,
+      /\bgas leak\b/,
+      /\b(?:drank|drunk|drink|swallowed|ate|consumed|ingested)(?: \w+){0,2} (?:pesticide|insecticide|bleach|phenyl|acid|kerosene|harpic|detergent|battery)\b/,
+      /\btoo many(?: \w+){0,2} (?:pills?|tablets?|capsules?)\b/,
+      /\b(?:took|taken|swallowed) \d{2,}(?: (?!mg\b)\w+){0,2} (?:pills|tablets|capsules)\b/,
+      /\bz[ae]h[ae]r\b|\bpurugula? mandu\b/,
+    ],
+  },
+  {
+    id: "bite",
+    categoryId: "general",
+    label: "a snake bite or scorpion sting",
+    patterns: [
+      /\b(?:cobra|viper|krait) bit\w*/,
+      /\bsnake ?bit\w*|\bsnake(?: \w+){0,2} bit\w*|\bbit\w*(?: \w+){0,3} snake\b/,
+      /\bscorpion (?:sting|bite|stung)\b/,
+      /\bsaa?m?n?p(?: \w+){0,3} (?:kaa?t\w*|das\w*)\b/,
+      /\bpaa?mu(?: \w+){0,2} (?:karich\w*|kaa?tu)\b/,
+    ],
+  },
+  {
+    id: "injury",
+    categoryId: "bone",
+    label: "a serious injury",
+    patterns: [/\bhead injury\b/, /\bfell from(?: \w+){0,3} (?:floor|roof|terrace|building|balcony|height)\b/, /\belectric shock\b|\belectrocut\w*/, /\bdrown\w*/, /\bstabbed\b|\bgun ?shot\b/, /\b(?:severe|major|serious) burns?\b|\bburn(?:t|ed)(?: \w+){0,2} face\b/, /\bhit by (?:a |an )?(?:car|bus|truck|lorry|bike|auto|train)\b/],
+  },
+];
+
+// Removes only symptoms the person clearly says they do not have, so "no chest pain" is not read as chest pain.
+const DENIABLE = "(?:chest (?:pain|pressure|tightness)|(?:difficulty|trouble|problem) breathing|breathing (?:difficulty|trouble|problem)|shortness of breath|breathlessness|suicidal thoughts|blood in (?:stool|urine|vomit)|bleeding|fever|cough|vomiting|weakness|numbness|paralysis|seizures?|headache)";
+const denialPattern = new RegExp(`\\b(?:no|without|denies|don t have|dont have|do not have|not having)(?: any)? ${DENIABLE}(?: (?:or|nor)(?: any)? ${DENIABLE})*\\b`, "g");
+
+function symptomTextForRules(text) {
+  return normalizeText(text).replace(denialPattern, " ").replace(/\bsleep paralysis\b/g, "sleep").replace(/\s+/g, " ").trim();
+}
+
+function detectEmergency(text) {
+  const cleaned = symptomTextForRules(text);
+  if (!cleaned) return null;
+  return emergencyRules.find((rule) => !rule.unless?.test(cleaned) && rule.patterns.some((pattern) => pattern.test(cleaned))) || null;
+}
+
+function currentEmergency() {
+  const detected = detectEmergency(symptomInput.value || "");
+  if (detected) return detected;
+  // Later steps may raise urgency, but must not lower an emergency found by the AI parser.
+  if (state.medicalIntake?.urgency === "emergency") return { id: "ai", label: "a possible emergency sign" };
+  return null;
+}
+
 function inferFromText(text) {
-  const normalized = normalizeText(text);
+  const normalized = symptomTextForRules(text);
   const mlPrediction = predictMlCategory(normalized);
   const safetyCategory = safetyRoutingCategory(normalized);
   const scores = categories.map((category) => {
@@ -1083,6 +1308,7 @@ function inferFromText(text) {
     confidence: scores[0].score,
     mlCategoryId: mlPrediction?.categoryId || "",
     mlConfidence: mlPrediction?.confidence || 0,
+    recognized: topRule.ruleScore > 0,
   };
 }
 
@@ -1108,6 +1334,11 @@ function chooseRoutingCategory(scores, mlPrediction, topRule) {
 function safetyRoutingCategory(normalizedText) {
   const category = (id) => categories.find((item) => item.id === id);
   if (!normalizedText) return null;
+  const emergency = detectEmergency(normalizedText);
+  if (emergency) {
+    const forChild = emergency.id !== "pregnancy" && /\b(?:baby|infant|newborn|toddler)\b/.test(normalizedText);
+    return category(forChild ? "child" : emergency.categoryId);
+  }
   if (normalizedText.includes("self harm") || normalizedText.includes("suicide") || normalizedText.includes("hurt myself")) return category("mental");
   if (
     normalizedText.includes("weakness of one body side") ||
@@ -1183,9 +1414,11 @@ async function fetchMedicalIntake(text) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ symptoms: text }),
+    signal: AbortSignal.timeout(10000),
   });
   if (!response.ok) return null;
-  return response.json();
+  const intake = await response.json();
+  return intake?.source === "rules-only" ? null : intake;
 }
 
 function categoryIdFromSpecialty(specialty) {
@@ -1322,6 +1555,7 @@ function startGuidedQa(intake = null) {
   state.categoryId = inference.categoryId;
   state.selectedSymptoms = new Set(inference.matchedSymptoms);
   state.selectedQuestions.clear();
+  state.warningAnswer = "";
   applyMedicalIntake(intake);
 
   if (!text) {
@@ -1331,6 +1565,12 @@ function startGuidedQa(intake = null) {
   }
 
   renderGuidedQuestions();
+}
+
+function showRecommendation() {
+  inferHiddenRoutingDefaults();
+  renderResults(assess());
+  showScreen("results");
 }
 
 function showScreen(name) {
@@ -1372,7 +1612,9 @@ function updateLiveIntakeSummary() {
   const category = categories.find((item) => item.id === prediction.categoryId) || categories.find((item) => item.id === "general");
   preview.textContent = shortText;
   route.textContent = `${category?.specialty || "General Medicine"} · to confirm`;
-  safety.textContent = "Not assessed yet · answer the safety questions next";
+  safety.textContent = detectEmergency(text)
+    ? "Possible emergency · call 112 now"
+    : "Not assessed yet · answer the safety questions next";
 }
 
 function updateProgress(name) {
@@ -1400,11 +1642,12 @@ function inferHiddenRoutingDefaults() {
   const selectedSymptomIds = selectedSymptomObjects().map((symptom) => symptom.id);
   const sudden = text.includes("sudden") || selectedQuestionIds.includes("sudden") || selectedQuestionIds.includes("suddenChest");
   const emergencySignal =
+    Boolean(currentEmergency()) ||
     selectedSymptomObjects().some((symptom) => symptom.redFlag) ||
-    selectedQuestionObjects().some((question) => question.risk >= 4 || question.inverseRisk >= 4);
+    selectedQuestionObjects().some((question) => question.risk >= 4);
   const functionalLimitSignal =
     selectedSymptomIds.includes("walking") ||
-    selectedQuestionIds.includes("walkingNow");
+    selectedQuestionIds.includes("cannotWalk");
   const directedSpecialtySignal = state.categoryId !== "general" && selectedSymptomIds.length > 0;
 
   byId("onset").value = sudden ? "hours" : "days";
@@ -1434,16 +1677,29 @@ function assess() {
   const ageGroup = byId("ageGroup").value;
 
   const symptomRisk = selectedSymptoms.reduce((sum, symptom) => sum + symptom.weight, 0);
-  const questionRisk = selectedQuestions.reduce((sum, question) => sum + question.risk + (question.inverseRisk || 0), 0);
+  const questionRisk = selectedQuestions.reduce((sum, question) => sum + question.risk, 0);
   const hasRedFlag = selectedSymptoms.some((symptom) => symptom.redFlag) || selectedQuestions.some((question) => question.risk >= 5);
   const sudden = onset === "minutes" || onset === "hours";
   const ageBoost = ageGroup === "older" ? 2 : ageGroup === "child" ? 1 : 0;
   const riskScore = symptomRisk + questionRisk + severityScore + ageBoost + (sudden ? 2 : 0);
 
+  const emergency = currentEmergency();
+  const warned = selectedQuestions.includes(warningSignQuestion);
+  const crisis =
+    emergency?.id === "self-harm" ||
+    selectedSymptoms.some((symptom) => symptom.id === "self-harm") ||
+    selectedQuestions.some((question) => question.id === "unsafe");
+  const unrecognized =
+    !emergency &&
+    !selectedSymptoms.length &&
+    !selectedQuestions.length &&
+    !state.medicalIntake?.understood_symptoms?.length &&
+    !inferFromText(symptomInput.value || "").recognized;
+
   let level = "routine";
-  if ((hasRedFlag && sudden) || severityScore >= 8 || riskScore >= 18) {
+  if (emergency || (hasRedFlag && sudden) || severityScore >= 8 || riskScore >= 18) {
     level = "emergency";
-  } else if (hasRedFlag || severityScore >= 5 || riskScore >= 10) {
+  } else if (unrecognized || hasRedFlag || severityScore >= 5 || riskScore >= 10) {
     level = "soon";
   }
 
@@ -1463,6 +1719,22 @@ function assess() {
       body:
         "Your answers look lower-acuity in this prototype. Start with primary care or a cost-conscious specialist, and seek urgent care if new severe symptoms appear.",
     },
+    crisis: {
+      title: "Please get support right now",
+      body:
+        "You are not alone, and help is available. Call Tele-MANAS on 14416 for free mental health support, or 112 if anyone is in immediate danger. If you can, stay with someone you trust and move away from anything that could cause harm.",
+    },
+    unrecognized: {
+      title: "We could not understand these symptoms well enough",
+      body:
+        "Call 112 now if there is trouble breathing, chest pain, fainting or confusion, weakness on one side, heavy bleeding, poisoning, or thoughts of self-harm. Otherwise, see a General Physician soon, or press Clear assessment and describe the symptoms in different words.",
+    },
+  };
+  const careKey = level === "emergency" && crisis ? "crisis" : unrecognized ? "unrecognized" : level;
+  const careCalls = {
+    crisis: [["14416", "Call Tele-MANAS 14416"], ["112", "Call 112"]],
+    emergency: [["112", "Call 112"], ["108", "Call 108 ambulance"]],
+    unrecognized: [["112", "Call 112"]],
   };
 
   const categorySpecialty = category.displaySpecialty || category.specialty;
@@ -1479,7 +1751,9 @@ function assess() {
     level,
     specialty: level === "emergency" ? "Emergency Medicine + " + categorySpecialty : categorySpecialty,
     backupSpecialty,
-    care: careText[level],
+    emergency,
+    unrecognized,
+    care: { ...careText[careKey], calls: [...(careCalls[careKey] || []), ...(careKey === "emergency" && warned ? [["14416", "Mental health support 14416"]] : [])] },
   };
   assessment.differentials = predictDifferentials(assessment);
   assessment.routingReasons = routingReasons(assessment);
@@ -1510,7 +1784,7 @@ function routingReasons(assessment) {
   if (symptomLabels.some((label) => label.includes("sudden") || label.includes("paralysis") || label.includes("facial"))) {
     reasons.push("Fast escalation because sudden weakness/facial or one-sided symptoms can be time-sensitive.");
   }
-  if (questionLabels.some((label) => label.includes("breathe normally"))) {
+  if (questionLabels.some((label) => label.includes("trouble breathing"))) {
     reasons.push("Breathing concern increases urgency regardless of the suspected body system.");
   }
 
@@ -1620,6 +1894,7 @@ function renderResults(assessment) {
     <div class="triage-copy">
       <h3>${assessment.care.title}</h3>
       <p>${assessment.care.body}</p>
+      ${assessment.care.calls.length ? `<div class="triage-calls">${assessment.care.calls.map(([number, label]) => `<a class="triage-call" href="tel:${number}">${label}</a>`).join("")}</div>` : ""}
     </div>
   `;
 
@@ -1644,7 +1919,6 @@ function renderResults(assessment) {
 
   const key = mapsApiKey.value.trim();
   if (key) {
-    localStorage.setItem("carematch:mapsApiKey", key);
     placesStatus.textContent = "Loading live Google Places results...";
     providerList.innerHTML = "";
     renderLivePlaces(assessment, key).catch((error) => {
@@ -1702,10 +1976,12 @@ function routingUncertainty(confidence) {
 function explainableReasons(assessment) {
   const reasons = [];
   const symptomText = assessment.selectedSymptoms.map((symptom) => symptom.label.toLowerCase()).join(", ");
+  if (assessment.emergency) reasons.push(`Your description mentions ${assessment.emergency.label}, which can need emergency care.`);
+  if (assessment.unrecognized) reasons.push("Your words did not match any symptoms this tool knows, so it cannot judge how urgent this is.");
   if (symptomText) reasons.push(`Symptoms selected: ${symptomText}.`);
   if (assessment.level === "emergency") {
     reasons.push("Emergency red flags or high-severity answers were prioritized before specialty routing.");
-  } else {
+  } else if (!assessment.unrecognized) {
     reasons.push("No immediate emergency route was selected from the confirmed answers.");
   }
   reasons.push(`${assessment.specialty} is the best route for the current symptom pattern.`);
@@ -2410,7 +2686,6 @@ function assessmentSnapshot() {
     location: byId("location").value,
     budget: byId("budget").value,
     distancePreference: distancePreference.value,
-    mapsApiKey: mapsApiKey.value,
     symptomText: symptomInput.value,
   };
 }
@@ -2428,9 +2703,14 @@ function restoreSnapshot() {
   if (!raw) return;
   try {
     const saved = JSON.parse(raw);
+    if (Object.hasOwn(saved, "mapsApiKey")) {
+      delete saved.mapsApiKey;
+      localStorage.setItem("carematch:lastAssessment", JSON.stringify(saved));
+    }
     state.categoryId = saved.categoryId || "neuro";
     state.selectedSymptoms = new Set(saved.selectedSymptoms || []);
     state.selectedQuestions = new Set(saved.selectedQuestions || []);
+    if (state.selectedQuestions.has(warningSignQuestion.id)) state.warningAnswer = "yes";
     severity.value = saved.severity || "4";
     severityValue.textContent = severity.value;
     byId("onset").value = saved.onset || "days";
@@ -2439,7 +2719,6 @@ function restoreSnapshot() {
     byId("budget").value = saved.budget || "balanced";
     distancePreference.value = saved.distancePreference || "nearby";
     syncDistanceBar();
-    mapsApiKey.value = saved.mapsApiKey || localStorage.getItem("carematch:mapsApiKey") || "";
     symptomInput.value = saved.symptomText || saved.notes || "";
     if (symptomInput.value) {
       analysisPanel.classList.remove("hidden");
@@ -2472,6 +2751,12 @@ function wireEvents() {
       symptomInput.focus();
       return;
     }
+    if (detectEmergency(symptomInput.value)) {
+      // Do not make someone in an emergency wait for the server or answer more questions.
+      startGuidedQa();
+      showRecommendation();
+      return;
+    }
     const originalContent = button.innerHTML;
     const intakeControls = [symptomInput, byId("resetBtn"), byId("sampleNeuroBtn"), ...document.querySelectorAll("[data-example]")];
     intakeControls.forEach((control) => { control.disabled = true; });
@@ -2490,7 +2775,8 @@ function wireEvents() {
       byId("intakeStatus").textContent = "";
     }
     startGuidedQa(intake);
-    showScreen("questions");
+    if (currentEmergency()) showRecommendation();
+    else showScreen("questions");
   });
 
   byId("backToSymptomsBtn").addEventListener("click", () => {
@@ -2510,6 +2796,7 @@ function wireEvents() {
     state.categoryId = event.target.value;
     state.selectedSymptoms.clear();
     state.selectedQuestions.clear();
+    if (state.warningAnswer === "yes") state.selectedQuestions.add(warningSignQuestion.id);
     renderGuidedQuestions();
   });
 
@@ -2519,6 +2806,13 @@ function wireEvents() {
   });
 
   dynamicQuestions.addEventListener("change", (event) => {
+    if (event.target.name === "warningSigns") {
+      state.warningAnswer = event.target.value;
+      if (state.warningAnswer === "yes") state.selectedQuestions.add(warningSignQuestion.id);
+      else state.selectedQuestions.delete(warningSignQuestion.id);
+      byId("warningError").textContent = "";
+      return;
+    }
     if (event.target.name !== "question") return;
     event.target.checked ? state.selectedQuestions.add(event.target.value) : state.selectedQuestions.delete(event.target.value);
   });
@@ -2538,9 +2832,13 @@ function wireEvents() {
       }
       startGuidedQa(intake);
     }
-    inferHiddenRoutingDefaults();
-    renderResults(assess());
-    showScreen("results");
+    if (!state.warningAnswer && !currentEmergency()) {
+      showScreen("questions");
+      byId("warningError").textContent = "Please answer yes or no before we show a recommendation.";
+      dynamicQuestions.querySelector('input[name="warningSigns"]')?.focus();
+      return;
+    }
+    showRecommendation();
   });
 
   sortProviders.addEventListener("change", () => {
@@ -2588,6 +2886,7 @@ function wireEvents() {
   });
 
   byId("sampleNeuroBtn").addEventListener("click", () => {
+    state.medicalIntake = null;
     state.categoryId = "neuro";
     state.selectedSymptoms = new Set(["paralysis", "cramps", "mood"]);
     state.selectedQuestions = new Set(["oneSide"]);
@@ -2612,6 +2911,7 @@ function wireEvents() {
     state.categoryId = "neuro";
     state.selectedSymptoms.clear();
     state.selectedQuestions.clear();
+    state.warningAnswer = "";
     state.lastAssessment = null;
     state.medicalIntake = null;
     form.reset();
@@ -2637,8 +2937,8 @@ function wireEvents() {
 }
 
 restoreSnapshot();
-mapsApiKey.value =
-  mapsApiKey.value || window.CAREMATCH_CONFIG?.mapsApiKey || localStorage.getItem("carematch:mapsApiKey") || "";
+localStorage.removeItem("carematch:mapsApiKey");
+mapsApiKey.value = window.CAREMATCH_CONFIG?.mapsApiKey || "";
 syncDistanceBar();
 updateLiveIntakeSummary();
 renderCategories();

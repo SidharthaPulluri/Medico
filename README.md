@@ -22,7 +22,7 @@ http://localhost:4173
 
 Opening `index.html` directly still works, but it cannot read system environment variables.
 
-For the optional Gemini medical language parser, set the `Gemini_Api` system or user environment variable and run through `node server.js`. The key stays server-side. If Gemini is unavailable or quota-limited, CareMatch falls back to the local ML/rules router.
+For the optional Gemini medical language parser, set the `Gemini_Api` system or user environment variable and run through `node server.js`. The default model is `gemini-3.5-flash-lite`; set `GEMINI_MODEL` to use another one if Google retires it. The key stays server-side. If Gemini is unavailable or quota-limited, CareMatch falls back to the local ML/rules router.
 
 For the local Hugging Face fallback parser, download the model once:
 

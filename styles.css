@@ -855,6 +855,64 @@ h1, #privacyDetails {
   line-height: 1.55;
 }
 
+.warning-check {
+  grid-column: 1 / -1;
+  margin: 0 0 1rem;
+  padding: 1rem;
+  border: 2px solid #b42318;
+  border-radius: 0.5rem;
+  background: #fff5f4;
+}
+
+.warning-check p {
+  margin: 0 0 0.6rem;
+}
+
+.warning-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1.5rem;
+}
+
+.warning-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  font-weight: 700;
+}
+
+.warning-check .warning-error {
+  margin: 0;
+  color: #b42318;
+  font-weight: 700;
+}
+
+.triage-calls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 0.85rem;
+}
+
+.triage-call {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.5rem 1rem;
+  border-radius: 0.5rem;
+  background: #b42318;
+  color: #fff;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.triage-call:hover,
+.triage-call:focus-visible {
+  background: #8f1c13;
+  color: #fff;
+}
+
 .summary-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

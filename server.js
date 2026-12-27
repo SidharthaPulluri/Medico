@@ -3,10 +3,10 @@ const fs = require("fs");
 const path = require("path");
 const { execFileSync, spawn } = require("child_process");
 const securityHeaders = require("./security-headers.json");
+const { callGeminiMedicalParser, readJsonBody, sanitizeMedicalIntake } = require("./api/medical-intake.js");
 
 const root = __dirname;
 const port = Number(process.env.PORT || 4173);
-const GEMINI_MODEL = "gemini-2.0-flash-lite";
 let localIntakeWorker = null;
 let localIntakeReady = null;
 let localIntakeBuffer = "";
@@ -114,27 +114,6 @@ function getEnvSecret(names) {
   }
 }
 
-function readJsonBody(req) {
-  return new Promise((resolve, reject) => {
-    let body = "";
-    req.on("data", (chunk) => {
-      body += chunk;
-      if (body.length > 20_000) {
-        reject(new Error("Request body too large"));
-        req.destroy();
-      }
-    });
-    req.on("end", () => {
-      try {
-        resolve(JSON.parse(body || "{}"));
-      } catch {
-        reject(new Error("Invalid JSON body"));
-      }
-    });
-    req.on("error", reject);
-  });
-}
-
 async function handleMedicalIntake(req, res) {
   const key = getGeminiApiKey();
   let payload;
@@ -145,7 +124,7 @@ async function handleMedicalIntake(req, res) {
     return;
   }
 
-  const symptoms = String(payload.symptoms || "").trim().slice(0, 2000);
+  const symptoms = String(payload?.symptoms || "").trim().slice(0, 2000);
   if (symptoms.length < 3) {
     send(res, 400, JSON.stringify({ error: "Symptoms are required." }), "application/json; charset=utf-8");
     return;
@@ -155,10 +134,11 @@ async function handleMedicalIntake(req, res) {
   if (key) {
     try {
       const result = await callGeminiMedicalParser(key, symptoms);
-      send(res, 200, JSON.stringify({ ...result, source: "gemini" }), "application/json; charset=utf-8");
+      send(res, 200, JSON.stringify(result), "application/json; charset=utf-8");
       return;
     } catch (error) {
       geminiError = error.message;
+      console.error(`Gemini medical parser failed: ${geminiError}`);
     }
   }
 
@@ -169,20 +149,13 @@ async function handleMedicalIntake(req, res) {
       200,
       JSON.stringify({
         ...result,
-        fallback_reason: key ? `Gemini unavailable: ${geminiError}` : "Gemini_Api is not configured on the server.",
+        fallback_reason: key ? "Gemini unavailable." : "Gemini_Api is not configured on the server.",
       }),
       "application/json; charset=utf-8",
     );
   } catch (error) {
-    send(
-      res,
-      502,
-      JSON.stringify({
-        error: "Medical parser failed.",
-        detail: key ? `Gemini: ${geminiError}; local fallback: ${error.message}` : error.message,
-      }),
-      "application/json; charset=utf-8",
-    );
+    console.error(`Local medical parser failed: ${error.message}`);
+    send(res, 502, JSON.stringify({ error: "Medical parser failed." }), "application/json; charset=utf-8");
   }
 }
 
@@ -271,92 +244,6 @@ async function callLocalMedicalParser(symptoms) {
     });
     localIntakeWorker.stdin.write(`${JSON.stringify({ symptoms })}\n`);
   });
-}
-
-async function callGeminiMedicalParser(key, symptoms) {
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(key)}`;
-  const prompt = `
-You are a medical intake language parser for a doctor-routing app in India.
-Do not diagnose, prescribe medicine, or provide treatment advice.
-Convert messy user symptom text into strict JSON for routing.
-
-Allowed specialties:
-GeneralMedicine, Orthopedics, Neurology, Cardiology, Gastroenterology, Psychiatry, Dermatology, ENT, Dentistry, Ophthalmology, Pulmonology, Urology, Obstetrics and Gynaecology, Pediatrics
-
-Allowed urgency values:
-routine, soon, emergency
-
-Return only JSON with this shape:
-{
-  "understood_symptoms": ["plain English symptom phrases"],
-  "concepts": ["snake_case_symptom_or_red_flag_concepts"],
-  "body_system": "short body system",
-  "recommended_specialty": "one allowed specialty",
-  "urgency": "routine|soon|emergency",
-  "red_flags": ["snake_case_red_flags"],
-  "confidence": 0.0,
-  "reason": "one short routing reason"
-}
-
-Prefer GeneralMedicine when symptoms are vague or mixed.
-Emergency only for clear red flags such as stroke-like symptoms, severe chest pain with sweating/left arm/jaw pain, severe breathing trouble, self-harm, seizure, GI bleeding, major trauma, or back pain with bladder/bowel/saddle numbness.
-
-User symptoms: ${JSON.stringify(symptoms)}
-`.trim();
-
-  const response = await fetch(endpoint, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      contents: [{ role: "user", parts: [{ text: prompt }] }],
-      generationConfig: {
-        temperature: 0.1,
-        responseMimeType: "application/json",
-      },
-    }),
-    signal: AbortSignal.timeout(8000),
-  });
-
-  const body = await response.text();
-  if (!response.ok) throw new Error(`HTTP ${response.status}: ${body.slice(0, 300)}`);
-
-  const data = JSON.parse(body);
-  const text = data.candidates?.[0]?.content?.parts?.map((part) => part.text || "").join("").trim();
-  if (!text) throw new Error("Gemini returned no parser text.");
-
-  return sanitizeMedicalIntake(JSON.parse(text));
-}
-
-function sanitizeMedicalIntake(raw) {
-  const allowedSpecialties = new Set([
-    "GeneralMedicine",
-    "Orthopedics",
-    "Neurology",
-    "Cardiology",
-    "Gastroenterology",
-    "Psychiatry",
-    "Dermatology",
-    "ENT",
-    "Dentistry",
-    "Ophthalmology",
-    "Pulmonology",
-    "Urology",
-    "Obstetrics and Gynaecology",
-    "Pediatrics",
-  ]);
-  const allowedUrgency = new Set(["routine", "soon", "emergency"]);
-
-  return {
-    understood_symptoms: Array.isArray(raw.understood_symptoms) ? raw.understood_symptoms.slice(0, 12).map(String) : [],
-    concepts: Array.isArray(raw.concepts) ? raw.concepts.slice(0, 20).map((item) => String(item).toLowerCase()) : [],
-    body_system: String(raw.body_system || "general").slice(0, 60),
-    recommended_specialty: allowedSpecialties.has(raw.recommended_specialty) ? raw.recommended_specialty : "GeneralMedicine",
-    urgency: allowedUrgency.has(raw.urgency) ? raw.urgency : "soon",
-    red_flags: Array.isArray(raw.red_flags) ? raw.red_flags.slice(0, 12).map((item) => String(item).toLowerCase()) : [],
-    confidence: Math.max(0, Math.min(1, Number(raw.confidence) || 0)),
-    reason: String(raw.reason || "Routed from symptom language understanding.").slice(0, 240),
-    source: String(raw.source || "medical-parser").slice(0, 80),
-  };
 }
 
 const server = http.createServer((req, res) => {

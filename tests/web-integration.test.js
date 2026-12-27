@@ -32,6 +32,26 @@ function loadApp(maps = {}, options = {}) {
   return { context, element, scripts, storage };
 }
 
+test("a rotated deployed Maps key replaces cached keys and is not saved in assessments", () => {
+  const { context, element, storage } = loadApp({}, {
+    config: { mapsApiKey: "new-deployed-browser-key" },
+    storage: {
+      "carematch:mapsApiKey": "old-cached-key",
+      "carematch:lastAssessment": JSON.stringify({ mapsApiKey: "old-assessment-key", categoryId: "dental" }),
+    },
+  });
+  assert.equal(element("mapsApiKey").value, "new-deployed-browser-key");
+  assert.equal(storage.has("carematch:mapsApiKey"), false);
+  assert.equal(Object.hasOwn(JSON.parse(storage.get("carematch:lastAssessment")), "mapsApiKey"), false);
+  assert.equal(Object.hasOwn(context.assessmentSnapshot(), "mapsApiKey"), false);
+});
+
+test("removing the deployed Maps key cannot revive an old cached key", () => {
+  const { element, storage } = loadApp({}, { storage: { "carematch:mapsApiKey": "old-cached-key" } });
+  assert.equal(element("mapsApiKey").value, "");
+  assert.equal(storage.has("carematch:mapsApiKey"), false);
+});
+
 const origin = { label: "Hyderabad", coords: { lat: 17.4, lng: 78.4 } };
 const route = { baseQuery: "dentist", query: "dentist Hyderabad India", specialty: "Dentistry", level: "soon", title: "Dentist", cost: "Rs. 700", fitRank: 10 };
 function fixturePlace(overrides = {}) {
