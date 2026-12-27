@@ -1,0 +1,149 @@
+const assert = require("node:assert/strict");
+const { test } = require("node:test");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const root = path.resolve(__dirname, "..");
+
+function loadApp(maps = {}, options = {}) {
+  const elements = new Map();
+  const scripts = [];
+  const storage = new Map(Object.entries(options.storage || {}));
+  const defaults = { severity: "4", distancePreference: "nearby", location: "near me", sortProviders: "fit" };
+  const element = (id) => {
+    if (!elements.has(id)) elements.set(id, {
+      value: defaults[id] || "", innerHTML: "", textContent: "", style: {},
+      classList: { add() {}, remove() {}, contains() { return false; } },
+      addEventListener() {}, reset() {},
+    });
+    return elements.get(id);
+  };
+  const context = {
+    document: { getElementById: element, createElement: () => ({ style: {} }), body: { appendChild() {} }, head: { appendChild: (script) => scripts.push(script) } },
+    window: { CAREMATCH_CONFIG: options.config || {}, google: { maps }, setTimeout, clearTimeout },
+    google: { maps },
+    navigator: {},
+    localStorage: { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: (key) => storage.delete(key) },
+    console,
+  };
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(process.env.APP_SOURCE_PATH || path.join(root, "app.js"), "utf8"), context);
+  return { context, element, scripts, storage };
+}
+
+const origin = { label: "Hyderabad", coords: { lat: 17.4, lng: 78.4 } };
+const route = { baseQuery: "dentist", query: "dentist Hyderabad India", specialty: "Dentistry", level: "soon", title: "Dentist", cost: "Rs. 700", fitRank: 10 };
+function fixturePlace(overrides = {}) {
+  return {
+    id: "clinic-123", displayName: "Sample Dental Clinic", formattedAddress: "Hyderabad, India",
+    addressComponents: [{ shortText: "IN", types: ["country"] }],
+    location: { lat: () => 17.41, lng: () => 78.41 }, types: ["dentist"], rating: 4.5, userRatingCount: 25,
+    ...overrides,
+  };
+}
+
+test("Places uses the current request schema, preserves exact-place links and excludes foreign/closed providers", async () => {
+  let request;
+  const maps = {
+    places: { Place: { searchByText: async (value) => {
+      request = value;
+      return { places: [fixturePlace(), fixturePlace({ id: "foreign", addressComponents: [{ shortText: "US", types: ["country"] }] }), fixturePlace({ id: "closed", businessStatus: "CLOSED_PERMANENTLY" })] };
+    } } }, Geocoder: function () {},
+  };
+  const { context } = loadApp(maps);
+  context.setupPlacesService();
+  const results = await context.textSearchPlaces(route, origin);
+  assert.equal(request.textQuery, "dentist");
+  assert.equal(request.region, "in");
+  assert.equal(request.locationBias.center.lat, origin.coords.lat);
+  assert.ok(request.fields.includes("displayName"));
+  assert.ok(!request.fields.includes("*"));
+  assert.equal(results.length, 1);
+  assert.equal(results[0].name, "Sample Dental Clinic");
+  assert.equal(results[0].reviews, 25);
+  assert.equal(results[0].openNow, "Hours unknown");
+  const mapUrl = new URL(results[0].mapsUrl);
+  assert.equal(mapUrl.searchParams.get("query_place_id"), "clinic-123");
+  assert.match(mapUrl.searchParams.get("query"), /Sample Dental Clinic.*Hyderabad/);
+  assert.equal(new URL(results[0].directionsUrl).searchParams.get("destination_place_id"), "clinic-123");
+});
+
+test("Places permission failures reach the fallback handler", async () => {
+  const { context } = loadApp({ places: { Place: { searchByText: async () => { throw new Error("API denied"); } } }, Geocoder: function () {} });
+  context.setupPlacesService();
+  await assert.rejects(context.textSearchPlaces(route, null), /API denied/);
+});
+
+test("Routes uses the modern matrix response and sorts driving distances", async () => {
+  let request;
+  const { context } = loadApp({ importLibrary: async (name) => {
+    assert.equal(name, "routes");
+    return { RouteMatrix: { computeRouteMatrix: async (value) => {
+      request = value;
+      return { matrix: { rows: [{ items: [{ condition: "ROUTE_EXISTS", distanceMeters: 5000 }, { condition: "ROUTE_EXISTS", distanceMeters: 1200 }] }] } };
+    } } };
+  } });
+  const places = [{ id: "far", coords: { lat: 17.42, lng: 78.42 } }, { id: "near", coords: { lat: 17.41, lng: 78.41 } }];
+  const sorted = await context.sortPlacesByDistance(places, origin);
+  assert.equal(request.travelMode, "DRIVING");
+  assert.equal(request.origins[0].lat, origin.coords.lat);
+  assert.deepEqual(Array.from(sorted, (place) => place.id), ["near", "far"]);
+  assert.equal(sorted[0].distanceText, "1.2 km driving");
+});
+
+test("Routes failure keeps providers with clearly approximate distances", async () => {
+  const { context } = loadApp({ importLibrary: async () => { throw new Error("Routes unavailable"); } });
+  const sorted = await context.sortPlacesByDistance([{ id: "clinic", coords: { lat: 17.41, lng: 78.41 } }], origin);
+  assert.equal(sorted.length, 1);
+  assert.match(sorted[0].distanceText, /^about /);
+  assert.match(sorted[0].distanceNote, /straight-line/);
+});
+
+test("near me does not get sent to the geocoder as an address", async () => {
+  let called = false;
+  const { context } = loadApp({ places: { Place: {} }, Geocoder: function () { this.geocode = () => { called = true; }; } });
+  context.setupPlacesService();
+  assert.equal(await context.resolveSearchOrigin(), null);
+  assert.equal(called, false);
+});
+
+test("Google Maps loader requests asynchronous loading and initializes its callback", async () => {
+  const { context, scripts } = loadApp();
+  const ready = context.ensureGoogleMaps("test-browser-key");
+  assert.equal(new URL(scripts[0].src).searchParams.get("loading"), "async");
+  context.google.maps.places = { Place: {} };
+  context.google.maps.Geocoder = function () {};
+  context.window.__carematchMapsReady();
+  await ready;
+});
+
+test("deployed and local responses share security headers, and all referenced static files exist", async (t) => {
+  const headers = require("../security-headers.json");
+  const vercel = require("../vercel.json");
+  assert.ok(!vercel.headers, "Legacy routes must contain the headers themselves");
+  for (const [name, value] of Object.entries(headers)) assert.equal(vercel.routes[0].headers[name], value);
+  assert.equal(vercel.routes[0].continue, true);
+  const csp = headers["Content-Security-Policy"];
+  assert.match(csp, /frame-ancestors 'none'/);
+  assert.ok(!csp.split("script-src ")[1].split(";")[0].includes("'unsafe-inline'"));
+
+  const server = require("../server.js");
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); }));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  assert.ok(!/<script\b[^>]*>\s*\S[^<]*<\/script>/i.test(html), "CSP must not block an inline bootstrap script");
+  const sources = [...html.matchAll(/(?:src|href)="([^"#]+)"/g)].map((match) => match[1]).filter((url) => !url.includes(":") && !url.startsWith("/api/"));
+  for (const url of ["/", "/favicon.ico", "/favicon.svg", ...sources]) {
+    const response = await fetch(new URL(url, `${base}/`));
+    assert.equal(response.status, 200, `Missing public asset: ${url}`);
+    for (const [name, value] of Object.entries(headers)) assert.equal(response.headers.get(name), value, `${name} on ${url}`);
+    await response.arrayBuffer();
+  }
+  const icon = await fetch(`${base}/favicon.ico`);
+  assert.match(icon.headers.get("content-type"), /image\/x-icon/);
+  const missing = await fetch(`${base}/missing-test-resource`);
+  assert.equal(missing.status, 404);
+  assert.equal(missing.headers.get("x-content-type-options"), "nosniff");
+});

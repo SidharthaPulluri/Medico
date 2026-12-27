@@ -73,4 +73,21 @@ The public datasets include many diseases outside this prototype's current routi
 
 Without an API key, this prototype opens Google Maps search and directions links based on the user's locality or current coordinates.
 
-To show actual live place listings inside the app, paste a Google Maps JavaScript API key into the app's `Google Maps API key` field. The key must have Maps JavaScript API and Places API enabled. For production, move this behind a backend proxy or restrict the key carefully in Google Cloud Console.
+To show live listings, set `Maps_api` or `MAPS_API` in the server environment (and in Vercel's Production and Preview environments when deployed). The app receives the browser key through `/api/config.js`; it no longer requests an optional `config.local.js` file.
+
+The Google Cloud project owning that key needs active billing and these enabled APIs:
+
+- Maps JavaScript API.
+- Places API (New), used through `Place.searchByText`.
+- Geocoding API, for typed addresses and PIN codes.
+- Routes API, used through `RouteMatrix.computeRouteMatrix` for driving distances.
+
+Restrict the browser key to the required APIs and HTTP referrers for `https://carematch-india.vercel.app/*`, any intended preview domains, and your local development origin. The key is intentionally visible to the browser. Google Cloud billing must be configured by the account owner; code changes cannot activate it.
+
+Places failures leave working Google Maps search links available. If only Routes is unavailable, provider cards remain visible with distances explicitly marked as approximate straight-line distances. Unknown opening hours are not treated as confirmed open hours.
+
+## Web security checks
+
+`npm test` runs the Maps integration and public-asset/header checks before the symptom benchmark. The security headers in `security-headers.json` are applied by the local server; the matching first route in `vercel.json` applies them to the deployment. Tests keep these policies in sync.
+
+The CSP blocks inline scripts, objects, and embedding by other websites. It allows Google's documented script evaluation requirement for Maps, and inline styles for the existing specialty icons and Google-generated styles. Symptom example buttons use the external app script. Both SVG and ICO favicons are included.

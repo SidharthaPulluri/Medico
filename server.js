@@ -2,6 +2,7 @@ const http = require("http");
 const fs = require("fs");
 const path = require("path");
 const { execFileSync, spawn } = require("child_process");
+const securityHeaders = require("./security-headers.json");
 
 const root = __dirname;
 const port = Number(process.env.PORT || 4173);
@@ -17,10 +18,15 @@ const contentTypes = {
   ".js": "application/javascript; charset=utf-8",
   ".json": "application/json; charset=utf-8",
   ".svg": "image/svg+xml",
+  ".ico": "image/x-icon",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".webp": "image/webp",
 };
 
 function send(res, status, body, type = "text/plain; charset=utf-8") {
   res.writeHead(status, {
+    ...securityHeaders,
     "Content-Type": type,
     "Cache-Control": "no-store",
   });
@@ -353,11 +359,13 @@ function sanitizeMedicalIntake(raw) {
   };
 }
 
-http.createServer((req, res) => {
+const server = http.createServer((req, res) => {
   handleRequest(req, res).catch((error) => {
     send(res, 500, `Server error: ${error.message}`);
   });
-}).listen(port, () => {
+});
+
+if (require.main === module) server.listen(port, () => {
   console.log(`CareMatch India running at http://localhost:${port}`);
   if (!getMapsApiKey()) {
     console.log("Maps_api is not set. Live Google Places mode will be disabled.");
@@ -369,3 +377,5 @@ http.createServer((req, res) => {
     .then(() => console.log("Local Hugging Face medical parser is ready."))
     .catch((error) => console.log(`Local Hugging Face medical parser unavailable: ${error.message}`));
 });
+
+module.exports = server;

@@ -473,6 +473,39 @@ const providers = [
   },
 ];
 
+const specialtyIconByCategory = {
+  general: "assets/spec-general.png",
+  bone: "assets/spec-orthopedics.png",
+  neuro: "assets/spec-neurology.png",
+  heart: "assets/spec-cardiology.png",
+  stomach: "assets/spec-gastro.png",
+  mental: "assets/spec-psychiatry.png",
+  skin: "assets/spec-dermatology.png",
+  ent: "assets/spec-ent.png",
+  dental: "assets/spec-dentistry.png",
+  eye: "assets/spec-eye.png",
+  lung: "assets/spec-lungs.png",
+  urinary: "assets/spec-urology.png",
+  women: "assets/spec-women.png",
+  child: "assets/spec-pediatrics.png",
+};
+
+function categoryIconPath(categoryId) {
+  return specialtyIconByCategory[categoryId] || specialtyIconByCategory.general;
+}
+
+function prettySymptomToken(token) {
+  return String(token || "")
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\b\w/g, (m) => m.toUpperCase());
+}
+
+function humanizeReasonText(text) {
+  return String(text || "").replace(/\b[a-z]+(?:_[a-z0-9]+)+\b/gi, (token) => prettySymptomToken(token).toLowerCase());
+}
+
 const state = {
   categoryId: "neuro",
   selectedSymptoms: new Set(),
@@ -486,8 +519,10 @@ const byId = (id) => document.getElementById(id);
 const form = byId("assessmentForm");
 const symptomInput = byId("symptomInput");
 const analysisPanel = byId("analysisPanel");
+const safetyEmblem = byId("safetyEmblem");
 const detectedArea = byId("detectedArea");
 const detectedReason = byId("detectedReason");
+const parsedSymptoms = byId("parsedSymptoms");
 const categoryReview = byId("categoryReview");
 const suggestedSymptomsField = byId("suggestedSymptomsField");
 const symptomOptions = byId("symptomOptions");
@@ -509,9 +544,8 @@ const symptomScreen = byId("symptomScreen");
 const questionScreen = byId("questionScreen");
 const resultsScreen = byId("resultsScreen");
 let mapsLoadPromise = null;
-let placesService = null;
+let placeClass = null;
 let geocoder = null;
-let distanceMatrixService = null;
 
 const keywordBank = {
   neuro: {
@@ -976,20 +1010,28 @@ function renderGuidedQuestions() {
   suggestedSymptomsField.classList.remove("hidden");
   dynamicQuestions.classList.remove("hidden");
   const specialtyLabel = category.displaySpecialty || category.specialty;
+  const iconPath = categoryIconPath(category.id);
+  if (safetyEmblem?.style) safetyEmblem.style.backgroundImage = `url("${iconPath}")`;
   detectedArea.textContent = category.name;
   detectedReason.textContent =
     state.medicalIntake
-      ? `${state.medicalIntake.reason} Parsed symptoms: ${state.medicalIntake.understood_symptoms.slice(0, 4).join(", ") || "not listed"}.`
-      : 
-    category.id === "general"
-      ? "Your symptoms look mixed, unclear, or outside this prototype's specialty scope. A general physician is the safest first step unless red flags appear."
-      : `I matched your description to ${specialtyLabel.toLowerCase()} clues. Please confirm what is present so the recommendation can rank care safely.`;
+      ? humanizeReasonText(state.medicalIntake.reason)
+      : category.id === "general"
+        ? "Your symptoms look mixed, unclear, or outside this prototype's specialty scope."
+        : `I matched your description to ${specialtyLabel.toLowerCase()} clues.`;
+  if (parsedSymptoms) {
+    const parsed = (state.medicalIntake?.understood_symptoms || [])
+      .slice(0, 4)
+      .map(prettySymptomToken)
+      .join(", ");
+    parsedSymptoms.textContent = `Parsed symptoms: ${parsed || "Not listed"}.`;
+  }
   renderCategories();
 
   symptomOptions.innerHTML = category.symptoms
     .map(
       (symptom) => `
-        <label class="symptom-item">
+        <label class="symptom-item" style="--item-icon: url('${iconPath}')">
           <input type="checkbox" name="symptom" value="${symptom.id}" ${state.selectedSymptoms.has(symptom.id) ? "checked" : ""} />
           <span>${symptom.label}${symptom.redFlag ? "<small>Potential red flag</small>" : ""}</span>
         </label>
@@ -1002,7 +1044,7 @@ function renderGuidedQuestions() {
     ${category.questions
       .map(
         (question) => `
-          <label class="question-item">
+          <label class="question-item" style="--item-icon: url('${iconPath}')">
             <input type="checkbox" name="question" value="${question.id}" ${state.selectedQuestions.has(question.id) ? "checked" : ""} />
             <span>${question.label}</span>
           </label>
@@ -1300,10 +1342,56 @@ function showScreen(name) {
   Object.values(screens).forEach((screen) => screen?.classList.remove("active"));
   screens[name]?.classList.add("active");
 
-  byId("progressSymptoms")?.classList.toggle("active", name === "symptoms");
-  byId("progressQuestions")?.classList.toggle("active", name === "questions");
-  byId("progressResults")?.classList.toggle("active", name === "results");
-  window.scrollTo?.({ top: 0, behavior: "smooth" });
+  updateProgress(name);
+  const heading = screens[name]?.querySelector("h1");
+  heading?.focus({ preventScroll: true });
+  const skipLink = document.querySelector(".skip-link");
+  if (heading && skipLink) skipLink.href = `#${heading.id}`;
+  window.scrollTo?.({ top: 0, behavior: "instant" });
+}
+
+function updateLiveIntakeSummary() {
+  const text = symptomInput.value.trim();
+  const preview = byId("liveSymptomPreview");
+  const route = byId("liveRoutePreview");
+  const safety = byId("liveSafetyPreview");
+  if (!preview || !route || !safety) return;
+  const details = byId("liveSummaryDetails");
+
+  if (!text) {
+    details?.classList.add("hidden");
+    preview.textContent = "";
+    route.textContent = "";
+    safety.textContent = "";
+    return;
+  }
+
+  details?.classList.remove("hidden");
+  const shortText = text.length > 120 ? `${text.slice(0, 119)}…` : text;
+  const prediction = inferFromText(text);
+  const category = categories.find((item) => item.id === prediction.categoryId) || categories.find((item) => item.id === "general");
+  preview.textContent = shortText;
+  route.textContent = `${category?.specialty || "General Medicine"} · to confirm`;
+  safety.textContent = "Not assessed yet · answer the safety questions next";
+}
+
+function updateProgress(name) {
+  const steps = [
+    "progressSymptoms",
+    "progressQuestions",
+    "progressResults",
+  ];
+  const activeIndex = name === "symptoms" ? 0 : name === "questions" ? 1 : 2;
+  steps.forEach((id, index) => {
+    const element = byId(id);
+    if (!element) return;
+    element.classList.toggle("active", index === activeIndex);
+    element.classList.toggle("complete", index < activeIndex);
+    if (index === activeIndex) element.setAttribute("aria-current", "step");
+    else element.removeAttribute("aria-current");
+  });
+  const currentLabel = byId(steps[activeIndex]).textContent;
+  byId("mobileProgress").textContent = `Step ${activeIndex + 1} of ${steps.length} · ${currentLabel}`;
 }
 
 function inferHiddenRoutingDefaults() {
@@ -1528,18 +1616,29 @@ function renderResults(assessment) {
   const triageCard = byId("triageCard");
   triageCard.className = `triage-card ${assessment.level}`;
   triageCard.innerHTML = `
-    <h3>${assessment.care.title}</h3>
-    <p>${assessment.care.body}</p>
+    <img class="triage-icon" src="assets/ChatGPT Image May 10, 2026, 10_44_13 AM (5).png" alt="Safety icon" />
+    <div class="triage-copy">
+      <h3>${assessment.care.title}</h3>
+      <p>${assessment.care.body}</p>
+    </div>
   `;
 
   byId("summaryGrid").innerHTML = `
-    <div class="summary-card"><span>Care level</span><strong>${assessment.level}</strong></div>
-    <div class="summary-card"><span>Best specialty</span><strong>${assessment.specialty}</strong></div>
+    <div class="summary-card summary-level"><span>Care level</span><strong>${assessment.level}</strong></div>
+    <div class="summary-card summary-specialty"><span>Best specialty</span><strong>${assessment.specialty}</strong></div>
+  `;
+
+  byId("confidenceCard").innerHTML = `
+    <div class="confidence-heading">
+      <strong>How to read this suggestion</strong>
+      <span>${routingUncertainty(assessment.routingConfidence)}</span>
+    </div>
+    <p class="routing-limit">This is a symptom-based suggestion, not a measured probability or a diagnosis. A clinician needs to assess your symptoms.</p>
   `;
 
   byId("explainCard").innerHTML = `
     <strong>Why this route?</strong>
-    <ul>${assessment.routingReasons.map((reason) => `<li>${escapeHtml(reason)}</li>`).join("")}</ul>
+    <ul>${explainableReasons(assessment).map((reason) => `<li>${escapeHtml(reason)}</li>`).join("")}</ul>
     <p>Possible causes considered: ${escapeHtml(assessment.differentials.map((condition) => condition.name).join(", ") || "clinician review needed")}.</p>
   `;
 
@@ -1549,14 +1648,14 @@ function renderResults(assessment) {
     placesStatus.textContent = "Loading live Google Places results...";
     providerList.innerHTML = "";
     renderLivePlaces(assessment, key).catch((error) => {
-      placesStatus.textContent = `Live Google Places failed, so fallback Maps searches are shown. ${error.message}`;
+      placesStatus.textContent = "Live listings are unavailable right now. Use the Google Maps links below to compare nearby care options.";
       renderMapsFallback(assessment);
     });
     return;
   }
 
   placesStatus.textContent =
-    "Fallback mode: these are Google Maps search links, not live place listings. Add a Google Maps JavaScript API key to show actual nearby hospitals and doctors here.";
+    "Explore care through Google Maps search links. Live listings are unavailable here; check availability, ratings, and fees with the provider.";
   renderMapsFallback(assessment);
   localStorage.setItem("carematch:lastAssessment", JSON.stringify(assessmentSnapshot()));
 }
@@ -1567,7 +1666,8 @@ function renderMapsFallback(assessment) {
     .map(
       (item) => `
       <article class="provider-card">
-        <div>
+        <img class="provider-avatar" src="assets/ChatGPT Image May 10, 2026, 10_44_13 AM (13).png" alt="Hospital icon" />
+        <div class="provider-main">
           <h4>${item.title}</h4>
           <p><strong>${item.query}</strong></p>
           <p>${item.note}</p>
@@ -1577,10 +1677,10 @@ function renderMapsFallback(assessment) {
             <span class="tag">${item.tier}</span>
             <span class="tag">${item.specialty}</span>
           </div>
-          <div class="map-actions">
-            <a class="map-link" href="${item.searchUrl}" target="_self">Open Google Maps list</a>
-            <a class="map-link" href="${item.directionsUrl}" target="_self">Open directions search</a>
-          </div>
+        </div>
+        <div class="map-actions">
+          <a class="map-link" href="${item.searchUrl}" target="_self">View on Maps</a>
+          <a class="map-link" href="${item.directionsUrl}" target="_self">Directions</a>
         </div>
         <div class="provider-score">
           <span class="score">${item.priority}</span>
@@ -1591,6 +1691,28 @@ function renderMapsFallback(assessment) {
     `,
     )
     .join("");
+}
+
+function routingUncertainty(confidence) {
+  if (confidence === "high") return "The selected symptoms point toward this care area, but other explanations are possible.";
+  if (confidence === "medium") return "The selected symptoms overlap more than one care area, so this suggestion is provisional.";
+  return "There is limited or mixed information to identify a care area. A clinician can help clarify the next step.";
+}
+
+function explainableReasons(assessment) {
+  const reasons = [];
+  const symptomText = assessment.selectedSymptoms.map((symptom) => symptom.label.toLowerCase()).join(", ");
+  if (symptomText) reasons.push(`Symptoms selected: ${symptomText}.`);
+  if (assessment.level === "emergency") {
+    reasons.push("Emergency red flags or high-severity answers were prioritized before specialty routing.");
+  } else {
+    reasons.push("No immediate emergency route was selected from the confirmed answers.");
+  }
+  reasons.push(`${assessment.specialty} is the best route for the current symptom pattern.`);
+  if (assessment.category.id === "general") {
+    reasons.push("Symptoms are mixed or unclear, so a General Physician is safer as the first step.");
+  }
+  return reasons.slice(0, 4);
 }
 
 async function renderLivePlaces(assessment, key) {
@@ -1605,13 +1727,14 @@ async function renderLivePlaces(assessment, key) {
   }
 
   placesStatus.textContent = origin
-    ? `Live Google Places mode: results are searched near ${origin.label} and ranked using map distance when available. Always call and verify availability before travelling.`
+    ? `Live Google Places mode: results are searched near ${origin.label}. Distances are approximate unless marked as driving distance. Always call and verify availability before travelling.`
     : "Live Google Places mode: names, ratings, addresses, and open status are coming from Google Places. Always call and verify availability before travelling.";
   providerList.innerHTML = places
     .map(
       (place, index) => `
       <article class="provider-card">
-        <div>
+        <img class="provider-avatar" src="assets/ChatGPT Image May 10, 2026, 10_44_13 AM (13).png" alt="Hospital icon" />
+        <div class="provider-main">
           <h4>${escapeHtml(place.name)}</h4>
           <p><strong>${escapeHtml(place.routeTitle)}</strong></p>
           <p>${escapeHtml(place.address || "Address not available from Places result.")}</p>
@@ -1622,10 +1745,10 @@ async function renderLivePlaces(assessment, key) {
             <span class="tag">${place.openNow}</span>
             <span class="tag">${place.reviewText}</span>
           </div>
-          <div class="map-actions">
-            <a class="map-link" href="${place.mapsUrl}" target="_self">Open Google Maps</a>
-            <a class="map-link" href="${place.directionsUrl}" target="_self">Directions</a>
-          </div>
+        </div>
+        <div class="map-actions">
+          <a class="map-link" href="${place.mapsUrl}" target="_self">View on Maps</a>
+          <a class="map-link" href="${place.directionsUrl}" target="_self">Directions</a>
         </div>
         <div class="provider-score">
           <span class="score">#${index + 1}</span>
@@ -1640,7 +1763,7 @@ async function renderLivePlaces(assessment, key) {
 }
 
 function ensureGoogleMaps(key) {
-  if (window.google?.maps?.places) {
+  if (window.google?.maps?.places?.Place) {
     setupPlacesService();
     return Promise.resolve();
   }
@@ -1652,11 +1775,15 @@ function ensureGoogleMaps(key) {
     }, 7000);
     window.__carematchMapsReady = () => {
       window.clearTimeout(timeout);
-      setupPlacesService();
-      resolve();
+      try {
+        setupPlacesService();
+        resolve();
+      } catch (error) {
+        reject(error);
+      }
     };
     const script = document.createElement("script");
-    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&libraries=places&callback=__carematchMapsReady`;
+    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&libraries=places&loading=async&callback=__carematchMapsReady`;
     script.async = true;
     script.defer = true;
     script.onerror = () => {
@@ -1670,13 +1797,10 @@ function ensureGoogleMaps(key) {
 }
 
 function setupPlacesService() {
-  if (placesService) return;
-  const holder = document.createElement("div");
-  holder.style.display = "none";
-  document.body.appendChild(holder);
-  placesService = new google.maps.places.PlacesService(holder);
+  if (placeClass) return;
+  placeClass = google.maps.places.Place;
+  if (!placeClass) throw new Error("Google Places could not be initialized.");
   geocoder = new google.maps.Geocoder();
-  distanceMatrixService = new google.maps.DistanceMatrixService();
 }
 
 function searchRadiusMeters() {
@@ -1689,6 +1813,7 @@ function searchRadiusMeters() {
 async function resolveSearchOrigin() {
   const place = normalizedPlace();
   if (place.coords) return { label: "your current location", coords: place.coords };
+  if (/^near me(?:, India)?$/i.test(place.label)) return null;
   if (!geocoder) return null;
 
   return new Promise((resolve) => {
@@ -1707,50 +1832,49 @@ async function resolveSearchOrigin() {
   });
 }
 
-function textSearchPlaces(route, origin) {
-  return new Promise((resolve) => {
-    const request = {
-      query: origin ? route.baseQuery : route.query,
-      region: "in",
-    };
+async function textSearchPlaces(route, origin) {
+  const request = {
+    textQuery: origin ? route.baseQuery : route.query,
+    region: "in",
+    fields: ["id", "displayName", "formattedAddress", "addressComponents", "location", "types", "rating", "userRatingCount", "currentOpeningHours", "utcOffsetMinutes", "businessStatus"],
+    maxResultCount: 5,
+  };
+  if (origin) request.locationBias = { center: origin.coords, radius: searchRadiusMeters() };
 
-    if (origin) {
-      request.location = new google.maps.LatLng(origin.coords.lat, origin.coords.lng);
-      request.radius = searchRadiusMeters();
-    }
-
-    placesService.textSearch(request, (results, status) => {
-      if (status !== google.maps.places.PlacesServiceStatus.OK || !results) {
-        resolve([]);
-        return;
+  // Let API errors reach the fallback handler instead of treating denied requests as empty searches.
+  const { places = [] } = await placeClass.searchByText(request);
+  const available = places.filter((place) => place.businessStatus !== "CLOSED_PERMANENTLY" && !isClearlyOutsideIndia(place));
+  const indiaResults = available.filter(isIndiaPlace);
+  const scopedResults = indiaResults.length ? indiaResults : available;
+  return Promise.all(scopedResults.slice(0, 5).map(async (place) => {
+    let isOpen;
+    if (typeof place.isOpen === "function" && place.currentOpeningHours && Number.isFinite(place.utcOffsetMinutes)) {
+      try {
+        isOpen = await place.isOpen();
+      } catch {
+        // Missing hours must not hide an otherwise useful provider.
       }
-      const indiaResults = results.filter(isIndiaPlace);
-      const scopedResults = indiaResults.length ? indiaResults : results.filter((place) => !isClearlyOutsideIndia(place));
-      resolve(
-        scopedResults.slice(0, 5).map((place) => ({
-          id: place.place_id,
-          placeId: place.place_id,
-          name: place.name || "Unnamed place",
-          address: place.formatted_address || place.vicinity || "",
-          types: place.types || [],
-          coords: place.geometry?.location
-            ? { lat: place.geometry.location.lat(), lng: place.geometry.location.lng() }
-            : null,
-          rating: place.rating,
-          reviews: place.user_ratings_total,
-          openNow: place.opening_hours?.open_now === true ? "Open now" : place.opening_hours?.open_now === false ? "May be closed" : "Hours unknown",
-          level: route.level,
-          specialty: route.specialty,
-          routeTitle: route.title,
-          routeQuery: route.baseQuery || route.query,
-          estimatedCost: route.cost,
-          fitRank: route.fitRank,
-          mapsUrl: googlePlaceSearchUrl(place),
-          directionsUrl: googlePlaceDirectionsUrl(place),
-        })),
-      );
-    });
-  });
+    }
+    return {
+      id: place.id,
+      placeId: place.id,
+      name: place.displayName || "Unnamed place",
+      address: place.formattedAddress || "",
+      types: place.types || [],
+      coords: place.location ? { lat: place.location.lat(), lng: place.location.lng() } : null,
+      rating: place.rating,
+      reviews: place.userRatingCount,
+      openNow: isOpen === true ? "Open now" : isOpen === false ? "May be closed" : "Hours unknown",
+      level: route.level,
+      specialty: route.specialty,
+      routeTitle: route.title,
+      routeQuery: route.baseQuery || route.query,
+      estimatedCost: route.cost,
+      fitRank: route.fitRank,
+      mapsUrl: googlePlaceSearchUrl(place),
+      directionsUrl: googlePlaceDirectionsUrl(place),
+    };
+  }));
 }
 
 function straightLineDistanceMeters(from, to) {
@@ -1790,43 +1914,32 @@ async function sortPlacesByDistance(places, origin) {
   const placesWithoutCoords = places.filter((place) => !place.coords);
   let measuredPlaces = [];
 
-  if (distanceMatrixService && placesWithCoords.length) {
-    measuredPlaces = await new Promise((resolve) => {
-      distanceMatrixService.getDistanceMatrix(
-        {
-          origins: [new google.maps.LatLng(origin.coords.lat, origin.coords.lng)],
-          destinations: placesWithCoords.slice(0, 25).map((place) => new google.maps.LatLng(place.coords.lat, place.coords.lng)),
-          travelMode: google.maps.TravelMode.DRIVING,
-          unitSystem: google.maps.UnitSystem.METRIC,
-        },
-        (response, status) => {
-          if (status !== "OK") {
-            resolve([]);
-            return;
-          }
-
-          const elements = response?.rows?.[0]?.elements || [];
-          resolve(
-            placesWithCoords.map((place, index) => {
-              const element = elements[index];
-              const meters =
-                element?.status === "OK" && element.distance?.value
-                  ? element.distance.value
-                  : straightLineDistanceMeters(origin.coords, place.coords);
-              const approximate = element?.status !== "OK" || !element.distance?.value;
-              return {
-                ...place,
-                distanceMeters: meters,
-                distanceText: distanceText(meters, approximate),
-                distanceNote: approximate
-                  ? "Approximate straight-line distance shown. Confirm travel time and availability before going."
-                  : `Driving distance from ${origin.label}. Confirm emergency/OPD availability by phone.`,
-              };
-            }),
-          );
-        },
-      );
-    });
+  if (placesWithCoords.length) {
+    try {
+      const { RouteMatrix } = await google.maps.importLibrary("routes");
+      const { matrix } = await RouteMatrix.computeRouteMatrix({
+        origins: [origin.coords],
+        destinations: placesWithCoords.map((place) => place.coords),
+        travelMode: "DRIVING",
+        fields: ["distanceMeters", "condition"],
+      });
+      const elements = matrix.rows?.[0]?.items || [];
+      measuredPlaces = placesWithCoords.map((place, index) => {
+        const element = elements[index];
+        const approximate = element?.condition !== "ROUTE_EXISTS" || !Number.isFinite(element.distanceMeters);
+        const meters = approximate ? straightLineDistanceMeters(origin.coords, place.coords) : element.distanceMeters;
+        return {
+          ...place,
+          distanceMeters: meters,
+          distanceText: approximate ? distanceText(meters, true) : `${distanceText(meters)} driving`,
+          distanceNote: approximate
+            ? "Approximate straight-line distance shown. Confirm travel time and availability before going."
+            : `Driving distance from ${origin.label}. Confirm emergency/OPD availability by phone.`,
+        };
+      });
+    } catch {
+      // Routes API can be unavailable even when Places works; keep approximate distances useful.
+    }
   }
 
   if (!measuredPlaces.length) measuredPlaces = fallbackDistanceSort(placesWithCoords, origin);
@@ -1927,14 +2040,16 @@ function dedupePlaces(places) {
 }
 
 function googlePlaceSearchUrl(place) {
-  const query = `${place.name || ""} ${place.formatted_address || place.vicinity || ""}`.trim();
-  const idPart = place.placeId || place.place_id ? `&query_place_id=${encodeURIComponent(place.placeId || place.place_id)}` : "";
+  const query = `${place.displayName || place.name || ""} ${place.formattedAddress || place.formatted_address || place.vicinity || ""}`.trim();
+  const placeId = place.id || place.placeId || place.place_id;
+  const idPart = placeId ? `&query_place_id=${encodeURIComponent(placeId)}` : "";
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}${idPart}`;
 }
 
 function googlePlaceDirectionsUrl(place) {
-  const query = `${place.name || ""} ${place.formatted_address || place.vicinity || ""}`.trim();
-  const idPart = place.placeId || place.place_id ? `&destination_place_id=${encodeURIComponent(place.placeId || place.place_id)}` : "";
+  const query = `${place.displayName || place.name || ""} ${place.formattedAddress || place.formatted_address || place.vicinity || ""}`.trim();
+  const placeId = place.id || place.placeId || place.place_id;
+  const idPart = placeId ? `&destination_place_id=${encodeURIComponent(placeId)}` : "";
   return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(query)}${idPart}`;
 }
 
@@ -1949,7 +2064,7 @@ function escapeHtml(value) {
 
 function mapsRecommendations(assessment) {
   const place = normalizedPlace();
-  const locationPhrase = place.coords ? `${place.coords.lat},${place.coords.lng}` : place.label;
+  const locationPhrase = searchLocationPhrase(place);
   const specialty = assessment.category.id === "general" ? "General Physician" : assessment.category.specialty;
   const routes = routeTemplates(assessment, specialty);
   const sort = sortProviders.value;
@@ -1961,7 +2076,7 @@ function mapsRecommendations(assessment) {
   });
 
   return sortedRoutes.map((route, index) => {
-    const query = `${route.query} ${distancePhrase()} ${locationPhrase}`;
+    const query = providerSearchQuery(route.query, locationPhrase);
     return {
       ...route,
       priority: `#${index + 1}`,
@@ -1971,6 +2086,24 @@ function mapsRecommendations(assessment) {
       directionsUrl: googleMapsDirectionsUrl(query),
     };
   });
+}
+
+function providerSearchQuery(baseQuery, locationPhrase) {
+  const phrase = (locationPhrase || "").trim();
+  const preference = distancePreference.value;
+  if (!phrase) return baseQuery;
+  if (/^near me$/i.test(phrase)) {
+    return preference === "wide" ? `${baseQuery} in and around me` : `${baseQuery} near me`;
+  }
+  return `${baseQuery} ${distancePhrase()} ${phrase}`;
+}
+
+function searchLocationPhrase(place) {
+  if (place.coords) return `${place.coords.lat},${place.coords.lng}`;
+  const label = (place.label || "").trim();
+  if (!label || /^near me(?:,\s*india)?$/i.test(label)) return "near me";
+  if (/^current location:/i.test(label)) return label.replace(/^current location:\s*/i, "").trim();
+  return label;
 }
 
 function distancePhrase() {
@@ -2226,7 +2359,9 @@ function applyManualAddress() {
 }
 
 function isIndiaPlace(place) {
-  const address = `${place.formatted_address || ""} ${place.vicinity || ""}`.toLowerCase();
+  const country = place.addressComponents?.find((component) => component.types?.includes("country"));
+  if (country) return country.shortText === "IN";
+  const address = `${place.formattedAddress || place.formatted_address || ""} ${place.vicinity || ""}`.toLowerCase();
   return (
     address.includes("india") ||
     address.includes("telangana") ||
@@ -2244,7 +2379,9 @@ function isIndiaPlace(place) {
 }
 
 function isClearlyOutsideIndia(place) {
-  const address = `${place.formatted_address || ""} ${place.vicinity || ""}`.toLowerCase();
+  const country = place.addressComponents?.find((component) => component.types?.includes("country"));
+  if (country) return country.shortText !== "IN";
+  const address = `${place.formattedAddress || place.formatted_address || ""} ${place.vicinity || ""}`.toLowerCase();
   return (
     address.includes("usa") ||
     address.includes("united states") ||
@@ -2315,11 +2452,32 @@ function restoreSnapshot() {
 }
 
 function wireEvents() {
+  symptomScreen.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-example]");
+    if (!button) return;
+    symptomInput.value = button.dataset.example;
+    symptomInput.dispatchEvent(new Event("input", { bubbles: true }));
+    symptomInput.focus();
+  });
+  byId("privacyLink").addEventListener("click", () => {
+    byId("privacyDetails").open = true;
+    byId("privacyDetails").querySelector("summary").focus({ preventScroll: true });
+  });
+
   byId("analyzeBtn").addEventListener("click", async () => {
     const button = byId("analyzeBtn");
-    const originalText = button.textContent;
+    if (symptomInput.value.trim().length < 3) {
+      byId("symptomError").textContent = "Describe a symptom before continuing, for example, ear pain.";
+      symptomInput.setAttribute("aria-invalid", "true");
+      symptomInput.focus();
+      return;
+    }
+    const originalContent = button.innerHTML;
+    const intakeControls = [symptomInput, byId("resetBtn"), byId("sampleNeuroBtn"), ...document.querySelectorAll("[data-example]")];
+    intakeControls.forEach((control) => { control.disabled = true; });
     button.disabled = true;
-    button.textContent = "Understanding symptoms...";
+    button.textContent = "Preparing questions…";
+    byId("intakeStatus").textContent = "Reading your description and preparing follow-up questions…";
     let intake = null;
     try {
       intake = await fetchMedicalIntake(symptomInput.value.trim());
@@ -2327,7 +2485,9 @@ function wireEvents() {
       intake = null;
     } finally {
       button.disabled = false;
-      button.textContent = originalText;
+      intakeControls.forEach((control) => { control.disabled = false; });
+      button.innerHTML = originalContent;
+      byId("intakeStatus").textContent = "";
     }
     startGuidedQa(intake);
     showScreen("questions");
@@ -2338,6 +2498,9 @@ function wireEvents() {
   });
 
   symptomInput.addEventListener("input", () => {
+    byId("symptomError").textContent = "";
+    symptomInput.removeAttribute("aria-invalid");
+    updateLiveIntakeSummary();
     if (symptomInput.value.trim().length >= 10 && analysisPanel.classList.contains("hidden")) {
       startGuidedQa();
     }
@@ -2449,12 +2612,17 @@ function wireEvents() {
     state.categoryId = "neuro";
     state.selectedSymptoms.clear();
     state.selectedQuestions.clear();
+    state.lastAssessment = null;
+    state.medicalIntake = null;
     form.reset();
+    byId("symptomError").textContent = "";
+    symptomInput.removeAttribute("aria-invalid");
     setSearchLocation("near me");
     severity.value = "4";
     severityValue.textContent = "4";
     distancePreference.value = "nearby";
     syncDistanceBar();
+    updateLiveIntakeSummary();
     renderCategories();
     symptomInput.value = "";
     analysisPanel.classList.add("hidden");
@@ -2472,6 +2640,7 @@ restoreSnapshot();
 mapsApiKey.value =
   mapsApiKey.value || window.CAREMATCH_CONFIG?.mapsApiKey || localStorage.getItem("carematch:mapsApiKey") || "";
 syncDistanceBar();
+updateLiveIntakeSummary();
 renderCategories();
 if (symptomInput.value) renderGuidedQuestions();
 wireEvents();
