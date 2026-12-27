@@ -8,6 +8,8 @@ CareMatch should rank live provider cards by the user's route, location, and dis
 
 ## Current Live Checks
 
+The audit fixes migrate text searches to `Place.searchByText` and driving distances to `RouteMatrix.computeRouteMatrix`. Run `npm test` for the mocked integration and header/asset regression checks. Live checks additionally require active Google Cloud billing, Maps JavaScript API, Places API (New), Geocoding API, and Routes API. The observations below predate this migration and must be rechecked once those project settings are available.
+
 Run against the local app with Google Places mode enabled.
 
 | Symptoms | Address | Expected route | Observed top result behavior |

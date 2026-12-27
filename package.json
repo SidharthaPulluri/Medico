@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "check": "node --check app.js && node --check server.js && node --check api/medical-intake.js && node --check api/config.js",
-    "test": "node tests/run-evaluation.js tests/benchmark_cases.csv"
+    "test": "node --test tests/web-integration.test.js tests/emergency-triage.test.js tests/medical-intake.test.js && node tests/run-evaluation.js tests/benchmark_cases.csv"
   },
   "engines": {
     "node": ">=20"

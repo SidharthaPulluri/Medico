@@ -38,7 +38,7 @@ const conditionTemplates = [
       "heavy chest pressure with breathlessness",
       "chest tightness jaw pain clammy skin",
     ],
-    followups: ["sweat;exertion;suddenChest", "sweat;historyHeart;breathingOk"],
+    followups: ["sweat;exertion;suddenChest", "sweat;historyHeart;breathingTrouble"],
   },
   {
     condition: "arrhythmia",
